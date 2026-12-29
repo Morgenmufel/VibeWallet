@@ -20,6 +20,13 @@ CREATE TABLE wallets.wallet_currency (
     enabled boolean NOT NULL DEFAULT true
 );
 
+CREATE TABLE identity.security_role (
+    code text PRIMARY KEY CHECK (code IN ('OWNER', 'KYC_OPERATOR', 'PAYMENT_OPERATOR', 'ADMIN', 'INTEGRATION', 'DEMO_OPERATOR')),
+    label text NOT NULL,
+    description text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE identity.security_principal (
     id uuid PRIMARY KEY,
     kind text NOT NULL CHECK (kind IN ('HUMAN', 'CLIENT', 'SYSTEM')),
@@ -30,7 +37,8 @@ CREATE TABLE identity.security_principal (
 
 CREATE TABLE identity.principal_role_grant (
     principal_id uuid REFERENCES identity.security_principal,
-    role text CHECK (role IN ('OWNER', 'KYC_OPERATOR', 'PAYMENT_OPERATOR', 'ADMIN', 'INTEGRATION', 'DEMO_OPERATOR')),
+    role text REFERENCES identity.security_role (code)
+        CHECK (role IN ('OWNER', 'KYC_OPERATOR', 'PAYMENT_OPERATOR', 'ADMIN', 'INTEGRATION', 'DEMO_OPERATOR')),
     granted_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (principal_id, role)
 );
@@ -50,6 +58,14 @@ CREATE TABLE identity.login_session (
 );
 CREATE INDEX login_session_principal_idx ON identity.login_session (principal_id);
 CREATE INDEX login_session_expiry_idx ON identity.login_session (expires_at);
+
+CREATE TABLE owners.supported_country (
+    code varchar(2) PRIMARY KEY CHECK (code ~ '^[A-Z]{2}$'),
+    name text NOT NULL,
+    default_currency_code varchar(3) NOT NULL REFERENCES wallets.wallet_currency (code),
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE owners.wallet_owner_type (
     id uuid PRIMARY KEY,

@@ -10,7 +10,7 @@ The repository currently has no build, test, or local development commands. When
 
 ## Coding Style and Naming
 
-Use the chosen language's standard indentation and naming conventions until the project adopts a formatter or linter. Once configured, use those tools for changed files and document how to run them. Name modules for the behavior they own and follow established file naming patterns as the codebase grows.
+Write clean, readable, self-explanatory code. Use full, clear names for variables, fields, parameters, methods, classes, and DTOs without obscure abbreviations, following `GLOSSARY.md` and the language's standard conventions (ktlint for Kotlin, ESLint/Prettier for TypeScript). Apply SOLID principles and modern patterns (state machines, ports and adapters, immutable DTOs/value objects). Keep the modular monolith scalable and loosely coupled (low coupling, unidirectional module dependencies enforced via Spring Modulith). Name directories clearly and meaningfully, and keep only the files required for each directory's responsibility.
 
 ## Testing
 
@@ -18,7 +18,9 @@ The repository has no test runner or coverage target yet. When adding tests, use
 
 ## Commits and Pull Requests
 
-There is no commit history to establish a convention. Use short, imperative subjects such as `Add initial project scaffold`. In pull requests, summarize the change and how you verified it, link related issues when available, and include screenshots for visible changes once the project has a UI.
+Use clear, complete, human-readable commit messages and Pull Request descriptions (context, ticket reference, summary of changes, and verification results). All pushes and integrations must go through Pull Requests into `dev` or other working branches, **never into `main`** — pushing or opening Pull Requests into `main` is forbidden. Only `Morgenmufel` and `DanilRadkovich` may merge Pull Requests into `dev`.
+
+For parallel subagent work on the same machine, always use `git worktree` (an isolated working tree and dedicated branch per parallel task/subagent). Include screenshots for visible changes once the project has a UI.
 
 ## Agent skills
 

@@ -10,6 +10,8 @@ java {
     }
 }
 
+// Gradle 9.1.0 bundles embedded Kotlin 2.2.0, which caps bytecode target at JVM 24.
+// Main backend sources compile separately with Kotlin 2.4.21 targeting JDK 25.
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(24)
 }
@@ -24,10 +26,12 @@ repositories {
     mavenCentral()
 }
 
+// Versions come from ../gradle/libs.versions.toml (without importing Spring Boot BOM,
+// because Boot 4.2.1 pins Kotlin 2.4.21 stdlib which embedded Kotlin 2.2.0 cannot read).
 dependencies {
-    implementation("org.jooq:jooq-codegen:3.21.10")
-    implementation("org.flywaydb:flyway-core:12.11.0")
-    implementation("org.flywaydb:flyway-database-postgresql:12.11.0")
-    implementation("org.postgresql:postgresql:42.7.15")
-    implementation("org.testcontainers:testcontainers-postgresql:2.0.5")
+    implementation(libs.jooqCodegen)
+    implementation(libs.flywayCore)
+    implementation(libs.flywayDatabasePostgresql)
+    implementation(libs.postgresqlDriver)
+    implementation(libs.testcontainersPostgresql)
 }

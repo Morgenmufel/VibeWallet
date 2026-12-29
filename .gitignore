@@ -1,8 +1,12 @@
 # Build and Gradle outputs
 .gradle/
-**/build/
+**/.gradle/
+/build/
+/backend/build/
+/backend/buildSrc/build/
 **/.kotlin/
-**/out/
+/out/
+/backend/out/
 
 # IDE files
 .idea/

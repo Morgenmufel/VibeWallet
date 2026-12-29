@@ -37,8 +37,7 @@ CREATE TABLE identity.security_principal (
 
 CREATE TABLE identity.principal_role_grant (
     principal_id uuid REFERENCES identity.security_principal,
-    role text REFERENCES identity.security_role (code)
-        CHECK (role IN ('OWNER', 'KYC_OPERATOR', 'PAYMENT_OPERATOR', 'ADMIN', 'INTEGRATION', 'DEMO_OPERATOR')),
+    role text REFERENCES identity.security_role (code),
     granted_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (principal_id, role)
 );
@@ -58,14 +57,6 @@ CREATE TABLE identity.login_session (
 );
 CREATE INDEX login_session_principal_idx ON identity.login_session (principal_id);
 CREATE INDEX login_session_expiry_idx ON identity.login_session (expires_at);
-
-CREATE TABLE owners.supported_country (
-    code varchar(2) PRIMARY KEY CHECK (code ~ '^[A-Z]{2}$'),
-    name text NOT NULL,
-    default_currency_code varchar(3) NOT NULL REFERENCES wallets.wallet_currency (code),
-    enabled boolean NOT NULL DEFAULT true,
-    created_at timestamptz NOT NULL DEFAULT now()
-);
 
 CREATE TABLE owners.wallet_owner_type (
     id uuid PRIMARY KEY,
@@ -252,9 +243,17 @@ CREATE TABLE pricing.bank_payout_review_policy (
     UNIQUE (currency_code, effective_at)
 );
 
+CREATE TABLE settlement.supported_country (
+    code varchar(2) PRIMARY KEY CHECK (code ~ '^[A-Z]{2}$'),
+    name text NOT NULL,
+    default_currency_code varchar(3) NOT NULL REFERENCES wallets.wallet_currency (code),
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE settlement.external_bank (
     id uuid PRIMARY KEY,
-    country_code varchar(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),
+    country_code varchar(2) NOT NULL REFERENCES settlement.supported_country (code),
     bank_code text NOT NULL,
     name text NOT NULL,
     enabled boolean NOT NULL DEFAULT true,

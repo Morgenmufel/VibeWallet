@@ -10,14 +10,6 @@ enum class WalletOwnerStatus {
     FROZEN,
 }
 
-/** Supported country entry for licensee operations. */
-data class SupportedCountry(
-    val code: String,
-    val name: String,
-    val defaultCurrencyCode: String,
-    val enabled: Boolean,
-)
-
 /** Configured category of wallet owners. */
 data class WalletOwnerType(
     val id: UUID,
@@ -29,7 +21,5 @@ data class WalletOwnerType(
 
 /** Read-only catalog of owner reference configuration stored in the database. */
 interface OwnerReferenceCatalog {
-    fun findEnabledCountries(): List<SupportedCountry>
-
     fun findEnabledOwnerTypes(): List<WalletOwnerType>
 }

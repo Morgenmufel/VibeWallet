@@ -12,5 +12,6 @@ data class AuditEventEntry(
     val entityReference: String,
     val requestId: String?,
     val reasonCode: String?,
+    val changes: String = "{}",
     val occurredAt: OffsetDateTime,
 )

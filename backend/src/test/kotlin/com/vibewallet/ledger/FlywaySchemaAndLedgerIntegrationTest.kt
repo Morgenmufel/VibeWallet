@@ -4,14 +4,14 @@ import com.vibewallet.PostgresTestContainer
 import com.vibewallet.identity.SecurityRoleCatalog
 import com.vibewallet.identity.SecurityRoleCode
 import com.vibewallet.owners.OwnerReferenceCatalog
+import com.vibewallet.settlement.SupportedCountryCatalog
 import com.vibewallet.wallets.WalletCurrencyCatalog
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.jooq.DSLContext
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -39,13 +39,16 @@ class FlywaySchemaAndLedgerIntegrationTest {
     private lateinit var ownerReferenceCatalog: OwnerReferenceCatalog
 
     @Autowired
+    private lateinit var supportedCountryCatalog: SupportedCountryCatalog
+
+    @Autowired
     private lateinit var walletCurrencyCatalog: WalletCurrencyCatalog
 
     @Autowired
     private lateinit var ledgerJournalGateway: LedgerJournalGateway
 
     @Test
-    fun `flyway migration deploys all 10 schemas and seed catalogs`() {
+    fun `flyway migration deploys all 10 schemas, seed catalogs, and SYSTEM principal`() {
         val schemas =
             dslContext
                 .fetch(
@@ -75,7 +78,19 @@ class FlywaySchemaAndLedgerIntegrationTest {
         val roles = securityRoleCatalog.findAll()
         assertThat(roles.map { it.code }).containsExactlyInAnyOrderElementsOf(SecurityRoleCode.entries)
 
-        val countries = ownerReferenceCatalog.findEnabledCountries()
+        val systemPrincipalSubject =
+            jdbcTemplate.queryForObject(
+                """
+                SELECT external_subject
+                FROM identity.security_principal
+                WHERE id = ? AND kind = 'SYSTEM' AND enabled = true
+                """.trimIndent(),
+                String::class.java,
+                SYSTEM_PRINCIPAL_ID,
+            )
+        assertThat(systemPrincipalSubject).isEqualTo("system:core")
+
+        val countries = supportedCountryCatalog.findEnabledCountries()
         assertThat(countries).anySatisfy { country ->
             assertThat(country.code).isEqualTo("RU")
             assertThat(country.defaultCurrencyCode).isEqualTo("RUB")
@@ -103,25 +118,59 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 "KWD" to 3,
             ),
         )
+
+        assertSqlState(SQL_STATE_FOREIGN_KEY_VIOLATION) {
+            jdbcTemplate.update(
+                """
+                INSERT INTO settlement.external_bank (id, country_code, bank_code, name)
+                VALUES (?, 'ZZ', 'UNKNOWN_BANK', 'Invalid Country Bank')
+                """.trimIndent(),
+                UUID.randomUUID(),
+            )
+        }
     }
 
     @Test
-    fun `ledger stored procedures enforce double entry balance, non-negative wallet balance, and append-only audit`() {
+    fun `ledger stored procedures enforce double entry, FX balance, constraints, and append-only triggers`() {
         val fixture = createWalletAndOperationFixture()
+        val rub = CurrencyCode("RUB")
+        val usd = CurrencyCode("USD")
 
-        val walletAvailableAccountId = UUID.randomUUID()
-        val bankClearingAccountId = UUID.randomUUID()
+        val rubWalletAccountId = UUID.randomUUID()
+        val usdWalletAccountId = UUID.randomUUID()
+        val rubClearingAccountId = UUID.randomUUID()
+        val rubFxPositionAccountId = UUID.randomUUID()
+        val usdFxPositionAccountId = UUID.randomUUID()
+
         ledgerJournalGateway.createWalletAccount(
-            ledgerAccountId = walletAvailableAccountId,
-            currencyCode = "RUB",
-            walletId = fixture.walletId,
-            purpose = LedgerAccountPurpose.WALLET_AVAILABLE,
+            ledgerAccountId = rubWalletAccountId,
+            currencyCode = rub,
+            walletId = fixture.rubWalletId,
+            purpose = WalletLedgerAccountPurpose.WALLET_AVAILABLE,
+        )
+        ledgerJournalGateway.createWalletAccount(
+            ledgerAccountId = usdWalletAccountId,
+            currencyCode = usd,
+            walletId = fixture.usdWalletId,
+            purpose = WalletLedgerAccountPurpose.WALLET_AVAILABLE,
         )
         ledgerJournalGateway.createSystemAccount(
-            ledgerAccountId = bankClearingAccountId,
-            currencyCode = "RUB",
-            purpose = LedgerAccountPurpose.BANK_CLEARING,
-            systemShard = 0,
+            ledgerAccountId = rubClearingAccountId,
+            currencyCode = rub,
+            purpose = SystemLedgerAccountPurpose.BANK_CLEARING,
+            systemShard = nextSystemShard(rub, SystemLedgerAccountPurpose.BANK_CLEARING),
+        )
+        ledgerJournalGateway.createSystemAccount(
+            ledgerAccountId = rubFxPositionAccountId,
+            currencyCode = rub,
+            purpose = SystemLedgerAccountPurpose.FX_POSITION,
+            systemShard = nextSystemShard(rub, SystemLedgerAccountPurpose.FX_POSITION),
+        )
+        ledgerJournalGateway.createSystemAccount(
+            ledgerAccountId = usdFxPositionAccountId,
+            currencyCode = usd,
+            purpose = SystemLedgerAccountPurpose.FX_POSITION,
+            systemShard = nextSystemShard(usd, SystemLedgerAccountPurpose.FX_POSITION),
         )
 
         val depositTxId = UUID.randomUUID()
@@ -131,136 +180,212 @@ class FlywaySchemaAndLedgerIntegrationTest {
             stage = JournalTransactionStage.POST,
             postings =
                 listOf(
-                    JournalPostingLine(bankClearingAccountId, "RUB", PostingDirection.DEBIT, 10_000L),
-                    JournalPostingLine(walletAvailableAccountId, "RUB", PostingDirection.CREDIT, 10_000L),
+                    JournalPostingLine(rubClearingAccountId, rub, PostingDirection.DEBIT, 10_000L),
+                    JournalPostingLine(rubWalletAccountId, rub, PostingDirection.CREDIT, 10_000L),
                 ),
         )
 
-        val walletBalance =
-            dslContext
-                .select(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
-                .from(LEDGER_ACCOUNT_BALANCE)
-                .where(LEDGER_ACCOUNT_BALANCE.LEDGER_ACCOUNT_ID.eq(walletAvailableAccountId))
-                .fetchOne(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
-        val clearingBalance =
-            dslContext
-                .select(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
-                .from(LEDGER_ACCOUNT_BALANCE)
-                .where(LEDGER_ACCOUNT_BALANCE.LEDGER_ACCOUNT_ID.eq(bankClearingAccountId))
-                .fetchOne(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
+        val fxOperationId =
+            insertOperation(
+                fixture.ownerId,
+                fixture.rubWalletId,
+                fixture.principalId,
+                "FX",
+                "RUB",
+                1_000L,
+            )
+        ledgerJournalGateway.recordJournalTransaction(
+            journalTransactionId = UUID.randomUUID(),
+            monetaryOperationId = fxOperationId,
+            stage = JournalTransactionStage.POST,
+            postings =
+                listOf(
+                    JournalPostingLine(rubWalletAccountId, rub, PostingDirection.DEBIT, 1_000L),
+                    JournalPostingLine(rubFxPositionAccountId, rub, PostingDirection.CREDIT, 1_000L),
+                    JournalPostingLine(usdFxPositionAccountId, usd, PostingDirection.DEBIT, 12L),
+                    JournalPostingLine(usdWalletAccountId, usd, PostingDirection.CREDIT, 12L),
+                ),
+        )
 
-        assertThat(walletBalance).isEqualTo(10_000L)
-        assertThat(clearingBalance).isEqualTo(-10_000L)
+        assertThat(fetchBalanceMinor(rubWalletAccountId)).isEqualTo(9_000L)
+        assertThat(fetchBalanceMinor(rubClearingAccountId)).isEqualTo(-10_000L)
+        assertThat(fetchBalanceMinor(rubFxPositionAccountId)).isEqualTo(1_000L)
+        assertThat(fetchBalanceMinor(usdFxPositionAccountId)).isEqualTo(-12L)
+        assertThat(fetchBalanceMinor(usdWalletAccountId)).isEqualTo(12L)
 
-        assertThatThrownBy {
+        assertSqlState(SQL_STATE_CHECK_VIOLATION) {
             ledgerJournalGateway.recordJournalTransaction(
                 journalTransactionId = UUID.randomUUID(),
                 monetaryOperationId = fixture.operationId,
                 stage = JournalTransactionStage.RESERVE,
                 postings =
                     listOf(
-                        JournalPostingLine(walletAvailableAccountId, "RUB", PostingDirection.DEBIT, 500L),
-                        JournalPostingLine(bankClearingAccountId, "RUB", PostingDirection.CREDIT, 400L),
+                        JournalPostingLine(rubWalletAccountId, rub, PostingDirection.DEBIT, 500L),
+                        JournalPostingLine(rubClearingAccountId, rub, PostingDirection.CREDIT, 400L),
                     ),
             )
-        }.isInstanceOf(DataAccessException::class.java)
+        }
 
-        assertThatThrownBy {
+        assertSqlState(SQL_STATE_CHECK_VIOLATION) {
             ledgerJournalGateway.recordJournalTransaction(
                 journalTransactionId = UUID.randomUUID(),
                 monetaryOperationId = fixture.operationId,
                 stage = JournalTransactionStage.CAPTURE,
                 postings =
                     listOf(
-                        JournalPostingLine(walletAvailableAccountId, "RUB", PostingDirection.DEBIT, 10_001L),
-                        JournalPostingLine(bankClearingAccountId, "RUB", PostingDirection.CREDIT, 10_001L),
+                        JournalPostingLine(rubWalletAccountId, rub, PostingDirection.DEBIT, 9_001L),
+                        JournalPostingLine(rubClearingAccountId, rub, PostingDirection.CREDIT, 9_001L),
                     ),
             )
-        }.isInstanceOf(DataAccessException::class.java)
+        }
 
-        assertThatThrownBy {
+        assertSqlState(SQL_STATE_FOREIGN_KEY_VIOLATION) {
+            ledgerJournalGateway.recordJournalTransaction(
+                journalTransactionId = UUID.randomUUID(),
+                monetaryOperationId = fixture.operationId,
+                stage = JournalTransactionStage.RELEASE,
+                postings =
+                    listOf(
+                        JournalPostingLine(rubWalletAccountId, usd, PostingDirection.DEBIT, 100L),
+                        JournalPostingLine(usdFxPositionAccountId, usd, PostingDirection.CREDIT, 100L),
+                    ),
+            )
+        }
+
+        assertSqlState(SQL_STATE_INVALID_PARAMETER_VALUE) {
+            jdbcTemplate.queryForObject(
+                """
+                SELECT ledger.record_journal_transaction(
+                    ?, ?, 'RETURN',
+                    ARRAY[ARRAY[?::uuid, ?::uuid]],
+                    ARRAY['RUB', 'RUB']::varchar(3)[],
+                    ARRAY['DEBIT', 'CREDIT']::text[],
+                    ARRAY[100, 100]::bigint[]
+                )
+                """.trimIndent(),
+                UUID::class.java,
+                UUID.randomUUID(),
+                fixture.operationId,
+                rubWalletAccountId,
+                rubClearingAccountId,
+            )
+        }
+
+        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
             jdbcTemplate.update(
                 "UPDATE ledger.journal_transaction SET stage = 'RESERVE' WHERE id = ?",
                 depositTxId,
             )
-        }.isInstanceOf(DataAccessException::class.java)
+        }
 
-        assertThatThrownBy {
+        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
             jdbcTemplate.update(
                 "DELETE FROM ledger.ledger_posting WHERE journal_transaction_id = ?",
                 depositTxId,
             )
-        }.isInstanceOf(DataAccessException::class.java)
+        }
 
         val auditEventId = UUID.randomUUID()
         jdbcTemplate.update(
             """
-            INSERT INTO audit.audit_event (id, actor_id, action, entity_type, entity_reference)
-            VALUES (?, ?, 'TEST_EVENT', 'TEST', 'test-ref')
+            INSERT INTO audit.audit_event (id, actor_id, action, entity_type, entity_reference, changes)
+            VALUES (?, ?, 'TEST_EVENT', 'TEST', 'test-ref', '{}'::jsonb)
             """.trimIndent(),
             auditEventId,
             fixture.principalId,
         )
-        assertThatThrownBy {
+        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
             jdbcTemplate.update(
                 "UPDATE audit.audit_event SET action = 'MUTATED' WHERE id = ?",
                 auditEventId,
             )
-        }.isInstanceOf(DataAccessException::class.java)
+        }
+
+        jdbcTemplate.update(
+            """
+            INSERT INTO operations.operation_state_transition (
+                monetary_operation_id, sequence_no, previous_operation_state,
+                new_operation_state, actor_id, reason_code
+            ) VALUES (?, 1, NULL, 'ACCEPTED', ?, 'TEST_CREATED')
+            """.trimIndent(),
+            fixture.operationId,
+            fixture.principalId,
+        )
+        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
+            jdbcTemplate.update(
+                "UPDATE operations.operation_state_transition SET reason_code = 'MUTATED' WHERE monetary_operation_id = ?",
+                fixture.operationId,
+            )
+        }
+        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
+            jdbcTemplate.update(
+                "DELETE FROM operations.operation_state_transition WHERE monetary_operation_id = ?",
+                fixture.operationId,
+            )
+        }
     }
 
     @Test
-    fun `vibewallet_app role cannot write ledger tables directly and can execute ledger procedures`() {
+    fun `database roles enforce least privilege for vibewallet_app and vibewallet_readonly`() {
         val fixture = createWalletAndOperationFixture()
+        val usd = CurrencyCode("USD")
         val walletAccountId = UUID.randomUUID()
         val systemAccountId = UUID.randomUUID()
 
-        transactionTemplate.executeWithoutResult {
-            jdbcTemplate.execute("SET LOCAL ROLE vibewallet_app")
-            assertThatThrownBy {
-                jdbcTemplate.update(
-                    """
-                    INSERT INTO ledger.journal_transaction (id, monetary_operation_id, stage)
-                    VALUES (?, ?, 'POST')
-                    """.trimIndent(),
-                    UUID.randomUUID(),
-                    fixture.operationId,
-                )
-            }.isInstanceOf(DataAccessException::class.java)
-                .hasRootCauseInstanceOf(SQLException::class.java)
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update(
+                """
+                INSERT INTO ledger.journal_transaction (id, monetary_operation_id, stage)
+                VALUES (?, ?, 'POST')
+                """.trimIndent(),
+                UUID.randomUUID(),
+                fixture.operationId,
+            )
         }
 
-        transactionTemplate.executeWithoutResult {
-            jdbcTemplate.execute("SET LOCAL ROLE vibewallet_app")
-            assertThatThrownBy {
-                jdbcTemplate.update(
-                    "UPDATE ledger.ledger_account_balance SET balance_minor = 999999",
-                )
-            }.isInstanceOf(DataAccessException::class.java)
-                .hasRootCauseInstanceOf(SQLException::class.java)
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update("UPDATE ledger.ledger_account_balance SET balance_minor = 999999")
         }
 
-        transactionTemplate.executeWithoutResult {
-            jdbcTemplate.execute("SET LOCAL ROLE vibewallet_app")
-            assertThatThrownBy {
-                jdbcTemplate.update("DELETE FROM audit.audit_event")
-            }.isInstanceOf(DataAccessException::class.java)
-                .hasRootCauseInstanceOf(SQLException::class.java)
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update("DELETE FROM audit.audit_event")
+        }
+
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update("DELETE FROM operations.monetary_operation WHERE id = ?", fixture.operationId)
+        }
+
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update("DELETE FROM kyc.kyc_decision")
+        }
+
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update("DELETE FROM pricing.operation_fee_rate")
+        }
+
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update(
+                "INSERT INTO identity.security_role (code, label, description) VALUES ('OWNER', 'X', 'Y')",
+            )
+        }
+
+        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update("UPDATE settlement.supported_country SET name = 'X' WHERE code = 'RU'")
         }
 
         transactionTemplate.executeWithoutResult {
             jdbcTemplate.execute("SET LOCAL ROLE vibewallet_app")
             ledgerJournalGateway.createWalletAccount(
                 ledgerAccountId = walletAccountId,
-                currencyCode = "USD",
+                currencyCode = usd,
                 walletId = fixture.usdWalletId,
-                purpose = LedgerAccountPurpose.WALLET_AVAILABLE,
+                purpose = WalletLedgerAccountPurpose.WALLET_AVAILABLE,
             )
             ledgerJournalGateway.createSystemAccount(
                 ledgerAccountId = systemAccountId,
-                currencyCode = "USD",
-                purpose = LedgerAccountPurpose.BANK_CLEARING,
-                systemShard = 1,
+                currencyCode = usd,
+                purpose = SystemLedgerAccountPurpose.BANK_CLEARING,
+                systemShard = nextSystemShard(usd, SystemLedgerAccountPurpose.BANK_CLEARING),
             )
             ledgerJournalGateway.recordJournalTransaction(
                 journalTransactionId = UUID.randomUUID(),
@@ -268,19 +393,123 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 stage = JournalTransactionStage.POST,
                 postings =
                     listOf(
-                        JournalPostingLine(systemAccountId, "USD", PostingDirection.DEBIT, 2500L),
-                        JournalPostingLine(walletAccountId, "USD", PostingDirection.CREDIT, 2500L),
+                        JournalPostingLine(systemAccountId, usd, PostingDirection.DEBIT, 2_500L),
+                        JournalPostingLine(walletAccountId, usd, PostingDirection.CREDIT, 2_500L),
                     ),
             )
         }
 
-        val balance =
-            dslContext
-                .select(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
-                .from(LEDGER_ACCOUNT_BALANCE)
-                .where(LEDGER_ACCOUNT_BALANCE.LEDGER_ACCOUNT_ID.eq(walletAccountId))
-                .fetchOne(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
-        assertThat(balance).isEqualTo(2500L)
+        assertThat(fetchBalanceMinor(walletAccountId)).isEqualTo(2_500L)
+
+        val readonlyVisibleCurrencies =
+            transactionTemplate.execute {
+                jdbcTemplate.execute("SET LOCAL ROLE vibewallet_readonly")
+                jdbcTemplate.queryForObject("SELECT COUNT(*) FROM wallets.wallet_currency", Int::class.java)
+            }
+        assertThat(readonlyVisibleCurrencies).isEqualTo(10)
+
+        assertRoleSqlState("vibewallet_readonly", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update(
+                "INSERT INTO wallets.wallet_currency (code, name, minor_unit_scale) VALUES ('ZZZ', 'Nope', 2)",
+            )
+        }
+
+        assertRoleSqlState("vibewallet_readonly", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.queryForObject(
+                "SELECT ledger.create_ledger_account(?, 'USD', NULL, 'BANK_CLEARING', 99::smallint)",
+                UUID::class.java,
+                UUID.randomUUID(),
+            )
+        }
+    }
+
+    private fun assertSqlState(
+        expectedSqlState: String,
+        action: () -> Unit,
+    ) {
+        val thrown = catchThrowable { action() }
+        requireNotNull(thrown) {
+            "Expected SQLException with SQLState $expectedSqlState, but nothing was thrown"
+        }
+        val sqlException =
+            requireNotNull(findSqlException(thrown)) {
+                "Expected SQLException cause for $expectedSqlState, got $thrown"
+            }
+        assertThat(sqlException.sqlState).isEqualTo(expectedSqlState)
+    }
+
+    private fun assertRoleSqlState(
+        role: String,
+        expectedSqlState: String,
+        action: () -> Unit,
+    ) {
+        transactionTemplate.executeWithoutResult { status ->
+            status.setRollbackOnly()
+            jdbcTemplate.execute("SET LOCAL ROLE $role")
+            assertSqlState(expectedSqlState, action)
+        }
+    }
+
+    private fun findSqlException(throwable: Throwable?): SQLException? {
+        var current = throwable
+        while (current != null) {
+            if (current is SQLException) {
+                return current
+            }
+            current = current.cause
+        }
+        return null
+    }
+
+    private fun fetchBalanceMinor(ledgerAccountId: UUID): Long? =
+        dslContext
+            .select(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
+            .from(LEDGER_ACCOUNT_BALANCE)
+            .where(LEDGER_ACCOUNT_BALANCE.LEDGER_ACCOUNT_ID.eq(ledgerAccountId))
+            .fetchOne(LEDGER_ACCOUNT_BALANCE.BALANCE_MINOR)
+
+    private fun nextSystemShard(
+        currencyCode: CurrencyCode,
+        purpose: SystemLedgerAccountPurpose,
+    ): Short =
+        requireNotNull(
+            jdbcTemplate.queryForObject(
+                """
+                SELECT COALESCE(MAX(system_shard), -1) + 1
+                FROM ledger.ledger_account
+                WHERE currency_code = ? AND purpose = ? AND wallet_id IS NULL
+                """.trimIndent(),
+                Short::class.java,
+                currencyCode.value,
+                purpose.name,
+            ),
+        )
+
+    private fun insertOperation(
+        ownerId: UUID,
+        walletId: UUID,
+        principalId: UUID,
+        operationType: String,
+        currencyCode: String,
+        amountMinor: Long,
+    ): UUID {
+        val operationId = UUID.randomUUID()
+        jdbcTemplate.update(
+            """
+            INSERT INTO operations.monetary_operation (
+                id, wallet_owner_id, operation_type, operation_state, target_wallet_id,
+                currency_code, principal_amount_minor, fee_amount_minor, requested_by
+            ) VALUES (?, ?, ?, 'ACCEPTED', ?, ?, ?, 0, ?)
+            """.trimIndent(),
+            operationId,
+            ownerId,
+            operationType,
+            walletId,
+            currencyCode,
+            amountMinor,
+            principalId,
+        )
+        return operationId
     }
 
     private fun createWalletAndOperationFixture(): FixtureIds {
@@ -288,8 +517,6 @@ class FlywaySchemaAndLedgerIntegrationTest {
         val ownerId = UUID.randomUUID()
         val rubWalletId = UUID.randomUUID()
         val usdWalletId = UUID.randomUUID()
-        val operationId = UUID.randomUUID()
-        val ownerTypeId = UUID.fromString("00000000-0000-0000-0000-000000000101")
 
         jdbcTemplate.update(
             "INSERT INTO identity.security_principal (id, kind, external_subject) VALUES (?, 'HUMAN', ?)",
@@ -305,7 +532,7 @@ class FlywaySchemaAndLedgerIntegrationTest {
             """.trimIndent(),
             ownerId,
             principalId,
-            ownerTypeId,
+            INDIVIDUAL_OWNER_TYPE_ID,
             LocalDate.of(1995, 5, 15),
         )
         jdbcTemplate.update(
@@ -320,29 +547,28 @@ class FlywaySchemaAndLedgerIntegrationTest {
             "VW-${usdWalletId.toString().take(12)}",
             ownerId,
         )
-        jdbcTemplate.update(
-            """
-            INSERT INTO operations.monetary_operation (
-                id, wallet_owner_id, operation_type, operation_state, target_wallet_id,
-                currency_code, principal_amount_minor, fee_amount_minor, requested_by
-            ) VALUES (?, ?, 'DEPOSIT', 'ACCEPTED', ?, 'RUB', 10000, 0, ?)
-            """.trimIndent(),
-            operationId,
-            ownerId,
-            rubWalletId,
-            principalId,
-        )
-        return FixtureIds(principalId, rubWalletId, usdWalletId, operationId)
+        val operationId = insertOperation(ownerId, rubWalletId, principalId, "DEPOSIT", "RUB", 10_000L)
+        return FixtureIds(principalId, ownerId, rubWalletId, usdWalletId, operationId)
     }
 
     private data class FixtureIds(
         val principalId: UUID,
-        val walletId: UUID,
+        val ownerId: UUID,
+        val rubWalletId: UUID,
         val usdWalletId: UUID,
         val operationId: UUID,
     )
 
     companion object {
+        private val SYSTEM_PRINCIPAL_ID = UUID.fromString("00000000-0000-0000-0000-000000000001")
+        private val INDIVIDUAL_OWNER_TYPE_ID = UUID.fromString("00000000-0000-0000-0000-000000000101")
+
+        private const val SQL_STATE_INVALID_PARAMETER_VALUE = "22023"
+        private const val SQL_STATE_FOREIGN_KEY_VIOLATION = "23503"
+        private const val SQL_STATE_CHECK_VIOLATION = "23514"
+        private const val SQL_STATE_INSUFFICIENT_PRIVILEGE = "42501"
+        private const val SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE = "55000"
+
         @JvmStatic
         @DynamicPropertySource
         fun configureDataSource(registry: DynamicPropertyRegistry) {

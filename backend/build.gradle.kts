@@ -1,4 +1,4 @@
-import com.vibewallet.build.GenerateJooqFromFlywayTask
+import com.vibewallet.codegen.GenerateJooqFromFlywayTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -50,12 +50,10 @@ dependencies {
     testImplementation(platform(libs.springBootBom))
     testImplementation(platform(libs.springModulithBom))
     testImplementation(libs.springBootStarterTest)
-    testImplementation(libs.springBootStarterWebmvcTest)
-    testImplementation(libs.springBootTestcontainers)
     testImplementation(libs.springModulithStarterTest)
     testImplementation(libs.testcontainersJunitJupiter)
     testImplementation(libs.testcontainersPostgresql)
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
 val generateJooq by tasks.registering(GenerateJooqFromFlywayTask::class) {

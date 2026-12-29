@@ -2,6 +2,7 @@ package com.vibewallet.api
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.springframework.boot.health.actuate.endpoint.CompositeHealthDescriptor
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint
 import org.springframework.boot.health.contributor.Status
 import org.springframework.http.HttpStatus
@@ -18,14 +19,17 @@ class HealthController(
     @GetMapping("/health")
     @Operation(summary = "Check application and PostgreSQL health")
     fun checkHealth(): ResponseEntity<SystemHealthResponse> {
-        val overallStatus = healthEndpoint.health().status.code
-        val databaseStatus = healthEndpoint.healthForPath("db")?.status?.code ?: Status.UNKNOWN.code
-        val httpStatus =
-            if (overallStatus == Status.UP.code) {
-                HttpStatus.OK
-            } else {
-                HttpStatus.SERVICE_UNAVAILABLE
-            }
+        val healthDescriptor = healthEndpoint.health()
+        val overallStatus = healthDescriptor.status.code
+        val databaseStatus =
+            (healthDescriptor as? CompositeHealthDescriptor)
+                ?.components
+                ?.get("db")
+                ?.status
+                ?.code
+                ?: Status.UNKNOWN.code
+        val isHealthy = overallStatus == Status.UP.code && databaseStatus == Status.UP.code
+        val httpStatus = if (isHealthy) HttpStatus.OK else HttpStatus.SERVICE_UNAVAILABLE
         return ResponseEntity.status(httpStatus).body(
             SystemHealthResponse(
                 status = overallStatus,

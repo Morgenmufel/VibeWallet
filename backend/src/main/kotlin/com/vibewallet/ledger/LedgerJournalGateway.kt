@@ -2,10 +2,28 @@ package com.vibewallet.ledger
 
 import java.util.UUID
 
-/** Purpose classification for wallet and sharded system ledger accounts. */
-enum class LedgerAccountPurpose {
+private val ISO_CURRENCY_CODE_REGEX = Regex("^[A-Z]{3}$")
+
+/** Three-letter uppercase ISO currency code matching the SQL constraint `^[A-Z]{3}$`. */
+@JvmInline
+value class CurrencyCode(
+    val value: String,
+) {
+    init {
+        require(ISO_CURRENCY_CODE_REGEX.matches(value)) {
+            "Currency code must match ^[A-Z]{3}$: '$value'"
+        }
+    }
+}
+
+/** Purpose classification for wallet-owned ledger accounts. */
+enum class WalletLedgerAccountPurpose {
     WALLET_AVAILABLE,
     WALLET_RESERVED,
+}
+
+/** Purpose classification for sharded licensee system ledger accounts. */
+enum class SystemLedgerAccountPurpose {
     FX_POSITION,
     FEE_INCOME,
     BANK_CLEARING,
@@ -29,13 +47,12 @@ enum class PostingDirection {
 /** Single posting entry passed to the database ledger stored procedure. */
 data class JournalPostingLine(
     val ledgerAccountId: UUID,
-    val currencyCode: String,
-    val direction: PostingDirection,
-    val amountMinor: Long,
+    val currencyCode: CurrencyCode,
+    val postingDirection: PostingDirection,
+    val postingAmountMinor: Long,
 ) {
     init {
-        require(amountMinor > 0) { "Posting amountMinor must be positive" }
-        require(currencyCode.length == 3) { "Currency code must be a 3-letter ISO code" }
+        require(postingAmountMinor > 0) { "postingAmountMinor must be positive" }
     }
 }
 
@@ -43,15 +60,15 @@ data class JournalPostingLine(
 interface LedgerJournalGateway {
     fun createWalletAccount(
         ledgerAccountId: UUID,
-        currencyCode: String,
+        currencyCode: CurrencyCode,
         walletId: UUID,
-        purpose: LedgerAccountPurpose,
+        purpose: WalletLedgerAccountPurpose,
     ): UUID
 
     fun createSystemAccount(
         ledgerAccountId: UUID,
-        currencyCode: String,
-        purpose: LedgerAccountPurpose,
+        currencyCode: CurrencyCode,
+        purpose: SystemLedgerAccountPurpose,
         systemShard: Short,
     ): UUID
 

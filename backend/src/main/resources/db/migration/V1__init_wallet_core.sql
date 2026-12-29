@@ -36,8 +36,7 @@ CREATE TABLE identity.security_principal (
 
 CREATE TABLE identity.principal_role_grant (
     principal_id uuid REFERENCES identity.security_principal,
-    role text REFERENCES identity.security_role (code)
-        CHECK (role IN ('OWNER', 'KYC_OPERATOR', 'PAYMENT_OPERATOR', 'ADMIN', 'INTEGRATION', 'DEMO_OPERATOR')),
+    role text REFERENCES identity.security_role (code),
     granted_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (principal_id, role)
 );
@@ -57,14 +56,6 @@ CREATE TABLE identity.login_session (
 );
 CREATE INDEX login_session_principal_idx ON identity.login_session (principal_id);
 CREATE INDEX login_session_expiry_idx ON identity.login_session (expires_at);
-
-CREATE TABLE owners.supported_country (
-    code varchar(2) PRIMARY KEY CHECK (code ~ '^[A-Z]{2}$'),
-    name text NOT NULL,
-    default_currency_code varchar(3) NOT NULL REFERENCES wallets.wallet_currency (code),
-    enabled boolean NOT NULL DEFAULT true,
-    created_at timestamptz NOT NULL DEFAULT now()
-);
 
 CREATE TABLE owners.wallet_owner_type (
     id uuid PRIMARY KEY,
@@ -251,9 +242,17 @@ CREATE TABLE pricing.bank_payout_review_policy (
     UNIQUE (currency_code, effective_at)
 );
 
+CREATE TABLE settlement.supported_country (
+    code varchar(2) PRIMARY KEY CHECK (code ~ '^[A-Z]{2}$'),
+    name text NOT NULL,
+    default_currency_code varchar(3) NOT NULL REFERENCES wallets.wallet_currency (code),
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE settlement.external_bank (
     id uuid PRIMARY KEY,
-    country_code varchar(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),
+    country_code varchar(2) NOT NULL REFERENCES settlement.supported_country (code),
     bank_code text NOT NULL,
     name text NOT NULL,
     enabled boolean NOT NULL DEFAULT true,
@@ -659,6 +658,20 @@ CREATE TRIGGER audit_event_append_only_trg
     BEFORE UPDATE OR DELETE ON audit.audit_event
     FOR EACH ROW EXECUTE FUNCTION audit.reject_immutable_audit_mutation();
 
+CREATE OR REPLACE FUNCTION operations.reject_immutable_transition_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'table %.% is append-only and does not permit %', TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
+        USING ERRCODE = '55000';
+END;
+$$;
+
+CREATE TRIGGER operation_state_transition_append_only_trg
+    BEFORE UPDATE OR DELETE ON operations.operation_state_transition
+    FOR EACH ROW EXECUTE FUNCTION operations.reject_immutable_transition_mutation();
+
 CREATE OR REPLACE FUNCTION ledger.create_ledger_account(
     p_ledger_account_id uuid,
     p_currency_code varchar(3),
@@ -711,6 +724,14 @@ BEGIN
         OR p_posting_directions IS NULL OR p_posting_amounts_minor IS NULL THEN
         RAISE EXCEPTION 'posting arrays must not be null'
             USING ERRCODE = '22004';
+    END IF;
+
+    IF array_ndims(p_ledger_account_ids) IS DISTINCT FROM 1
+        OR array_ndims(p_currency_codes) IS DISTINCT FROM 1
+        OR array_ndims(p_posting_directions) IS DISTINCT FROM 1
+        OR array_ndims(p_posting_amounts_minor) IS DISTINCT FROM 1 THEN
+        RAISE EXCEPTION 'posting arrays must be one-dimensional'
+            USING ERRCODE = '22023';
     END IF;
 
     v_count := COALESCE(array_length(p_ledger_account_ids, 1), 0);
@@ -835,7 +856,7 @@ $$;
 
 REVOKE ALL ON SCHEMA identity, owners, kyc, wallets, ledger, pricing, operations, settlement, bank_stub, audit FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA identity, owners, kyc, wallets, ledger, pricing, operations, settlement, bank_stub, audit FROM PUBLIC;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA ledger, audit FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA ledger, audit, operations FROM PUBLIC;
 
 GRANT USAGE ON SCHEMA identity, owners, kyc, wallets, ledger, pricing, operations, settlement, bank_stub, audit
     TO vibewallet_app, vibewallet_readonly;
@@ -843,21 +864,72 @@ GRANT USAGE ON SCHEMA identity, owners, kyc, wallets, ledger, pricing, operation
 GRANT SELECT ON ALL TABLES IN SCHEMA identity, owners, kyc, wallets, ledger, pricing, operations, settlement, bank_stub, audit
     TO vibewallet_readonly;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA identity, owners, kyc, wallets, pricing, settlement, bank_stub
+-- Static reference catalogs are read-only for the application runtime role.
+GRANT SELECT ON
+    identity.security_role,
+    settlement.supported_country
     TO vibewallet_app;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON
-    operations.monetary_operation,
+-- Append-only and historical tables do not grant UPDATE or DELETE.
+GRANT SELECT, INSERT ON
+    kyc.kyc_check_result,
+    kyc.kyc_decision,
+    pricing.operation_fee_rate,
+    pricing.bank_payout_review_policy,
+    pricing.operation_quote,
+    settlement.payout_route_version,
+    settlement.payout_route_destination_bank,
+    settlement.payout_dispatch_run,
     operations.operation_idempotency_key,
+    operations.operation_state_transition,
+    operations.operation_investigation_note,
+    audit.audit_event
+    TO vibewallet_app;
+
+-- Mutable operational tables prohibit hard DELETE to preserve audit and financial history.
+GRANT SELECT, INSERT, UPDATE ON
+    identity.security_principal,
+    identity.login_credential,
+    identity.login_session,
+    owners.wallet_owner_type,
+    owners.wallet_owner,
+    owners.wallet_owner_freeze,
+    kyc.kyc_application,
+    kyc.kyc_capture_session,
+    kyc.simulated_registry_person,
+    kyc.simulated_registry_identity_document,
+    wallets.wallet_currency,
+    wallets.wallet,
+    settlement.external_bank,
+    settlement.external_bank_account,
+    settlement.settlement_counterparty,
+    settlement.payment_provider,
+    settlement.payout_route,
+    settlement.payout_route_schedule,
+    settlement.bank_deposit,
+    settlement.bank_payout,
+    settlement.payout_batch,
+    settlement.payout_batch_item,
+    settlement.bank_return_request,
+    settlement.payment_provider_event,
+    operations.monetary_operation,
     operations.wallet_funds_reservation,
     operations.payout_suspension,
     operations.operation_investigation,
-    operations.operation_investigation_note,
-    operations.workflow_task
+    operations.workflow_task,
+    bank_stub.simulated_bank_account_balance,
+    bank_stub.simulated_bank_transfer_request
     TO vibewallet_app;
 
-GRANT SELECT, INSERT ON operations.operation_state_transition TO vibewallet_app;
-GRANT SELECT, INSERT ON audit.audit_event TO vibewallet_app;
+-- Junction and draft-replacement tables allow removing or replacing rows.
+GRANT SELECT, INSERT, DELETE ON
+    identity.principal_role_grant,
+    kyc.simulated_watchlist_entry
+    TO vibewallet_app;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    kyc.kyc_capture_artifact
+    TO vibewallet_app;
 
 -- Ledger tables are strictly read-only for the application role; writes go solely through stored procedures.
 GRANT SELECT ON
@@ -884,7 +956,7 @@ INSERT INTO wallets.wallet_currency (code, name, minor_unit_scale, enabled) VALU
     ('JPY', 'Japanese Yen', 0, true),
     ('KWD', 'Kuwaiti Dinar', 3, true);
 
-INSERT INTO owners.supported_country (code, name, default_currency_code, enabled) VALUES
+INSERT INTO settlement.supported_country (code, name, default_currency_code, enabled) VALUES
     ('RU', 'Russia', 'RUB', true);
 
 INSERT INTO owners.wallet_owner_type (id, code, label, personal_registration_enabled, enabled) VALUES

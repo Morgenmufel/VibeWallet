@@ -6,10 +6,10 @@
 
 - **Язык и платформа:** Kotlin `2.4.21`, Java `25` (Temurin / OpenJDK 25), Gradle `9.1.0` (Kotlin DSL + Wrapper)
 - **Backend:** Spring Boot `4.2.1` (Spring WebMVC, Spring Actuator, Bean Validation), Spring Modulith `2.2.0`
-- **База данных и SQL:** PostgreSQL `18` (`postgres:18-alpine`), HikariCP, Flyway `12.11.0`, jOOQ `3.21.10`
+- **База данных и SQL:** PostgreSQL `18` (`postgres:18-alpine`), HikariCP, Flyway `12.11.0`, jOOQ `3.21.10` (версии управляются Spring Boot BOM `4.2.1` для runtime и `buildSrc`)
 - **Документация API:** OpenAPI `3.1` (`springdoc-openapi-starter-webmvc-ui` `3.3.1`)
 - **Качество кода и тесты:** ktlint (`org.jlleitschuh.gradle.ktlint` `15.0.1`), JUnit 5, Testcontainers `2.0.5` (`postgres:18-alpine`)
-- **Локальная инфраструктура:** Docker Compose (`postgres:18-alpine`, S3-совместимое объектное хранилище `pgsty/minio` + инициализация приватного бакета через `pgsty/mc`)
+- **Локальная инфраструктура:** Docker Compose (`postgres:18-alpine`, S3-совместимое объектное хранилище `pgsty/minio` и `pgsty/mc`, зафиксированные по `@sha256` digest)
 
 ## Структура репозитория
 
@@ -17,21 +17,21 @@
   - `backend/src/main/kotlin/com/vibewallet/VibeWalletApplication.kt` — точка входа приложения (`main`)
   - `backend/src/main/kotlin/com/vibewallet/` и `backend/src/main/java/com/vibewallet/` — модули Spring Modulith (`package-info.java` + интерфейсы модулей и пакеты `internal/`):
     - `identity` — учётные записи, сессии и справочник ролей (`security_role`)
-    - `owners` — профили владельцев, поддерживаемые страны (`supported_country`) и типы владельцев (`wallet_owner_type`)
+    - `owners` — профили владельцев и типы владельцев (`wallet_owner_type`)
     - `kyc` — заявки KYC, сессии съёмки и проверки
     - `wallets` — кошельки и справочник валют с `minor_unit_scale` (`wallet_currency`)
     - `ledger` — двойная запись, append-only журнал (`record_journal_transaction`) и балансы учётных счетов
     - `pricing` — комиссии и котировки
-    - `operations` — денежные операции, резервы, идемпотентность и очередь задач
-    - `settlement` — внешние банки, контрагенты, маршруты и пакетная отправка
+    - `operations` — денежные операции, резервы, идемпотентность, переходы состояний и очередь задач
+    - `settlement` — поддерживаемая страна (`supported_country`), внешние банки, контрагенты, маршруты и пакетная отправка
     - `bankstub` (идентификатор модуля Spring Modulith: `bank_stub`) — изолированная банковская заглушка
     - `audit` — неизменяемый журнал аудита (`audit_event`)
     - `api` — тонкий HTTP-слой (`/health`, OpenAPI 3.1 и маршруты `/api/v1`)
-  - `backend/src/main/resources/application.yml` — конфигурация Spring Boot, HikariCP, Flyway, jOOQ, Actuator и OpenAPI 3.1
-  - `backend/src/main/resources/db/migration/V1__init_wallet_core.sql` — первая миграция Flyway (10 схем, таблицы, append-only триггеры, серверные процедуры `ledger.create_ledger_account` и `ledger.record_journal_transaction`, разграничение ролей БД `vibewallet_app` и `vibewallet_readonly`, стартовые справочники: страна `RU`, 10 валют, тип владельца `INDIVIDUAL`, 6 ролей, системный принципал `SYSTEM`)
-  - `backend/src/test/kotlin/com/vibewallet/` — тесты Spring Modulith (`ModularityTests.kt`) и интеграционные тесты против PostgreSQL 18 в Testcontainers (`HealthAndOpenApiIntegrationTest.kt`, `FlywaySchemaAndLedgerIntegrationTest.kt`)
-  - `backend/buildSrc/` — Gradle-задача `GenerateJooqFromFlywayTask` для кодогенерации jOOQ DSL из миграций Flyway на PostgreSQL 18
-- `infra/postgres/01-create-roles.sh` — init-скрипт создания роли приложения `vibewallet_app` при старте PostgreSQL в Docker Compose
+  - `backend/src/main/resources/application.yml` — конфигурация Spring Boot, HikariCP (`POSTGRES_APP_USER` по умолчанию `vibewallet_app`), Flyway (`POSTGRES_MIGRATOR_USER` по умолчанию `vibewallet_migrator`), jOOQ, Actuator и OpenAPI 3.1
+  - `backend/src/main/resources/db/migration/V1__init_wallet_core.sql` — первая миграция Flyway (10 схем, таблицы, append-only триггеры на `ledger.*`, `audit.audit_event`, `operations.operation_state_transition`, процедуры `ledger.create_ledger_account` и `ledger.record_journal_transaction`, роли БД `vibewallet_app` и `vibewallet_readonly` с минимальными привилегиями, справочники: страна `RU`, 10 валют, тип владельца `INDIVIDUAL`, 6 ролей, системный принципал `SYSTEM`)
+  - `backend/src/test/kotlin/com/vibewallet/` — тесты Spring Modulith (`ModularityTests.kt`), unit-тесты (`HealthControllerTest.kt`, `LedgerValueTypesTest.kt`) и интеграционные тесты против PostgreSQL 18 в Testcontainers (`HealthAndOpenApiIntegrationTest.kt`, `FlywaySchemaAndLedgerIntegrationTest.kt`)
+  - `backend/buildSrc/` — Gradle-задача `com.vibewallet.codegen.GenerateJooqFromFlywayTask` для кодогенерации jOOQ DSL из миграций Flyway на PostgreSQL 18
+- `infra/postgres/01-create-roles.sh` — init-скрипт создания login-роли `POSTGRES_APP_USER` (при нестандартном имени наследует групповую роль `vibewallet_app`)
 - `docker-compose.yml` и `.env.example` — локальное окружение PostgreSQL 18 и MinIO (S3)
 - `docs/` и `GLOSSARY.md` — глоссарий предметной области, ADR (`docs/adr/0001-mvp-architecture.md`) и проектный DDL/API/Data дизайн
 
@@ -42,7 +42,7 @@
 
 ## Локальный запуск (из свежего checkout)
 
-1. При необходимости скопируйте шаблон переменных окружения:
+1. При необходимости скопируйте шаблон переменных окружения (имена переменных едины для `docker-compose.yml` и `backend/src/main/resources/application.yml`):
 
    ```bash
    cp .env.example .env
@@ -57,29 +57,14 @@
    - PostgreSQL 18: `localhost:5432` (БД `vibewallet`, мигратор `vibewallet_migrator`, роль приложения `vibewallet_app`)
    - MinIO S3 API: `http://localhost:9000` (консоль: `http://localhost:9001`, приватный бакет `vibewallet-kyc-local`)
 
-3. Запустите backend из каталога `backend/`:
-
-   - По умолчанию (`DB_USER=vibewallet_migrator` или с явным разделением ролей для миграций и runtime):
+3. Запустите backend из каталога `backend/` — по умолчанию Flyway выполняется под `vibewallet_migrator`, а runtime HikariCP подключается под ограниченной ролью `vibewallet_app`:
 
    ```bash
    cd backend
-   SPRING_FLYWAY_USER=vibewallet_migrator \
-   SPRING_FLYWAY_PASSWORD=vibewallet_migrator_local_dev \
-   DB_USER=vibewallet_app \
-   DB_PASSWORD=vibewallet_app_local_dev \
    ./gradlew bootRun
    ```
 
-   В PowerShell (Windows):
-
-   ```powershell
-   cd backend
-   $env:SPRING_FLYWAY_USER="vibewallet_migrator"
-   $env:SPRING_FLYWAY_PASSWORD="vibewallet_migrator_local_dev"
-   $env:DB_USER="vibewallet_app"
-   $env:DB_PASSWORD="vibewallet_app_local_dev"
-   .\gradlew.bat bootRun
-   ```
+   Если вы изменили значения в `.env`, подгрузите их перед запуском (`set -a && source ../.env && set +a` на Linux/macOS или задайте соответствующие переменные окружения в PowerShell).
 
 4. Проверка эндпоинтов:
 
@@ -97,7 +82,7 @@
   ./gradlew generateJooq
   ```
 
-- **Полная сборка и проверка (компиляция, `ktlintCheck`, границы Spring Modulith и все тесты Testcontainers):**
+- **Полная сборка и проверка (компиляция, `ktlintCheck`, границы Spring Modulith, unit- и Testcontainers-тесты):**
 
   ```bash
   ./gradlew check
@@ -116,11 +101,13 @@
   ./gradlew test
   ```
 
-- **Запуск одного тестового класса или метода:**
+- **Запуск одного тестового класса:**
 
   ```bash
   ./gradlew test --tests "com.vibewallet.ModularityTests"
+  ./gradlew test --tests "com.vibewallet.api.HealthControllerTest"
   ./gradlew test --tests "com.vibewallet.api.HealthAndOpenApiIntegrationTest"
+  ./gradlew test --tests "com.vibewallet.ledger.LedgerValueTypesTest"
   ./gradlew test --tests "com.vibewallet.ledger.FlywaySchemaAndLedgerIntegrationTest"
   ```
 

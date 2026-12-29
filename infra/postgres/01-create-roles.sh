@@ -13,4 +13,12 @@ SELECT format(
 )
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user')
 \gexec
+
+SELECT 'CREATE ROLE vibewallet_app NOLOGIN'
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vibewallet_app')
+\gexec
+
+SELECT format('GRANT vibewallet_app TO %I', :'app_user')
+WHERE :'app_user' <> 'vibewallet_app'
+\gexec
 EOSQL

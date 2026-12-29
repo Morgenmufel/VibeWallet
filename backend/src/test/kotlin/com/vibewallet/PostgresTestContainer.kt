@@ -16,5 +16,7 @@ object PostgresTestContainer {
         registry.add("spring.datasource.url", container::getJdbcUrl)
         registry.add("spring.datasource.username", container::getUsername)
         registry.add("spring.datasource.password", container::getPassword)
+        registry.add("spring.flyway.user", container::getUsername)
+        registry.add("spring.flyway.password", container::getPassword)
     }
 }

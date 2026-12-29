@@ -1,9 +1,11 @@
 package com.vibewallet.ledger.internal
 
+import com.vibewallet.ledger.CurrencyCode
 import com.vibewallet.ledger.JournalPostingLine
 import com.vibewallet.ledger.JournalTransactionStage
-import com.vibewallet.ledger.LedgerAccountPurpose
 import com.vibewallet.ledger.LedgerJournalGateway
+import com.vibewallet.ledger.SystemLedgerAccountPurpose
+import com.vibewallet.ledger.WalletLedgerAccountPurpose
 import org.jooq.DSLContext
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -18,46 +20,34 @@ internal class JooqLedgerJournalGateway(
     @Transactional
     override fun createWalletAccount(
         ledgerAccountId: UUID,
-        currencyCode: String,
+        currencyCode: CurrencyCode,
         walletId: UUID,
-        purpose: LedgerAccountPurpose,
-    ): UUID {
-        require(
-            purpose == LedgerAccountPurpose.WALLET_AVAILABLE ||
-                purpose == LedgerAccountPurpose.WALLET_RESERVED,
-        ) {
-            "Wallet ledger account purpose must be WALLET_AVAILABLE or WALLET_RESERVED"
-        }
-        return requireNotNull(
+        purpose: WalletLedgerAccountPurpose,
+    ): UUID =
+        requireNotNull(
             createLedgerAccount(
                 configuration = dslContext.configuration(),
                 pLedgerAccountId = ledgerAccountId,
-                pCurrencyCode = currencyCode,
+                pCurrencyCode = currencyCode.value,
                 pWalletId = walletId,
                 pPurpose = purpose.name,
                 pSystemShard = null,
             ),
         )
-    }
 
     @Transactional
     override fun createSystemAccount(
         ledgerAccountId: UUID,
-        currencyCode: String,
-        purpose: LedgerAccountPurpose,
+        currencyCode: CurrencyCode,
+        purpose: SystemLedgerAccountPurpose,
         systemShard: Short,
     ): UUID {
-        require(
-            purpose != LedgerAccountPurpose.WALLET_AVAILABLE &&
-                purpose != LedgerAccountPurpose.WALLET_RESERVED,
-        ) {
-            "System ledger account purpose cannot be WALLET_AVAILABLE or WALLET_RESERVED"
-        }
+        require(systemShard >= 0) { "systemShard must be non-negative: $systemShard" }
         return requireNotNull(
             createLedgerAccount(
                 configuration = dslContext.configuration(),
                 pLedgerAccountId = ledgerAccountId,
-                pCurrencyCode = currencyCode,
+                pCurrencyCode = currencyCode.value,
                 pWalletId = null,
                 pPurpose = purpose.name,
                 pSystemShard = systemShard,
@@ -75,9 +65,9 @@ internal class JooqLedgerJournalGateway(
         require(postings.size >= 2) { "Journal transaction requires at least two posting lines" }
 
         val accountIds = postings.map { it.ledgerAccountId }.toTypedArray<UUID?>()
-        val currencyCodes = postings.map { it.currencyCode }.toTypedArray<String?>()
-        val directions = postings.map { it.direction.name }.toTypedArray<String?>()
-        val amounts = postings.map { it.amountMinor }.toTypedArray<Long?>()
+        val currencyCodes = postings.map { it.currencyCode.value }.toTypedArray<String?>()
+        val directions = postings.map { it.postingDirection.name }.toTypedArray<String?>()
+        val amounts = postings.map { it.postingAmountMinor }.toTypedArray<Long?>()
 
         return requireNotNull(
             recordJournalTransaction(

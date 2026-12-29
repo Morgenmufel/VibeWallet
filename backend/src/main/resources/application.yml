@@ -2,9 +2,9 @@ spring:
   application:
     name: vibewallet
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/vibewallet}
-    username: ${DB_USER:vibewallet_migrator}
-    password: ${DB_PASSWORD:vibewallet_migrator_local_dev}
+    url: ${DB_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:vibewallet}}
+    username: ${POSTGRES_APP_USER:vibewallet_app}
+    password: ${POSTGRES_APP_PASSWORD:vibewallet_app_local_dev}
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: vibewallet-hikari
@@ -16,6 +16,8 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    user: ${POSTGRES_MIGRATOR_USER:vibewallet_migrator}
+    password: ${POSTGRES_MIGRATOR_PASSWORD:vibewallet_migrator_local_dev}
   jooq:
     sql-dialect: POSTGRES
 

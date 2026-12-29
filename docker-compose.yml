@@ -21,7 +21,8 @@ services:
       start_period: 10s
 
   minio:
-    image: pgsty/minio:latest
+    # RELEASE.2026-08-04T00-00-00Z
+    image: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: vibewallet-s3
     command: server /data --console-address ":9001"
     environment:
@@ -40,7 +41,8 @@ services:
       start_period: 10s
 
   minio-init:
-    image: pgsty/mc:latest
+    # RELEASE.2026-12-26T00-00-00Z
+    image: pgsty/mc@sha256:20164e69395ae07edfb81e9a5160cda33e36e86cdfabba6f11b7c3b8e5b5c8af
     container_name: vibewallet-s3-init
     depends_on:
       minio:

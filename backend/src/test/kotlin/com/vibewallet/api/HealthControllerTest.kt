@@ -9,6 +9,7 @@ import org.mockito.Mockito.verifyNoMoreInteractions
 import org.mockito.Mockito.`when`
 import org.springframework.boot.health.actuate.endpoint.CompositeHealthDescriptor
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint
+import org.springframework.boot.health.actuate.endpoint.IndicatedHealthDescriptor
 import org.springframework.boot.health.contributor.Status
 import org.springframework.http.HttpStatus
 
@@ -44,7 +45,41 @@ class HealthControllerTest {
         val response = HealthController(healthEndpoint).checkHealth()
 
         assertThat(response.statusCode).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
-        assertThat(response.body).isEqualTo(SystemHealthResponse(status = "UP", database = "UNKNOWN"))
+        assertThat(response.body).isEqualTo(SystemHealthResponse(status = "DOWN", database = "UNKNOWN"))
+        verify(healthEndpoint, times(1)).health()
+        verifyNoMoreInteractions(healthEndpoint)
+    }
+
+    @Test
+    fun `returns 503 when overall status is DOWN even if db component is UP`() {
+        val healthEndpoint = mock(HealthEndpoint::class.java)
+        val dbDescriptor = mock(CompositeHealthDescriptor::class.java)
+        val compositeDescriptor = mock(CompositeHealthDescriptor::class.java)
+
+        `when`(dbDescriptor.status).thenReturn(Status.UP)
+        `when`(compositeDescriptor.status).thenReturn(Status.DOWN)
+        `when`(compositeDescriptor.components).thenReturn(mapOf("db" to dbDescriptor))
+        `when`(healthEndpoint.health()).thenReturn(compositeDescriptor)
+
+        val response = HealthController(healthEndpoint).checkHealth()
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+        assertThat(response.body).isEqualTo(SystemHealthResponse(status = "DOWN", database = "UP"))
+        verify(healthEndpoint, times(1)).health()
+        verifyNoMoreInteractions(healthEndpoint)
+    }
+
+    @Test
+    fun `returns 503 when health descriptor is not composite`() {
+        val healthEndpoint = mock(HealthEndpoint::class.java)
+        val nonCompositeDescriptor = mock(IndicatedHealthDescriptor::class.java)
+        `when`(nonCompositeDescriptor.status).thenReturn(Status.UP)
+        `when`(healthEndpoint.health()).thenReturn(nonCompositeDescriptor)
+
+        val response = HealthController(healthEndpoint).checkHealth()
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+        assertThat(response.body).isEqualTo(SystemHealthResponse(status = "DOWN", database = "UNKNOWN"))
         verify(healthEndpoint, times(1)).health()
         verifyNoMoreInteractions(healthEndpoint)
     }

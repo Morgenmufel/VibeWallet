@@ -6,7 +6,7 @@
 
 - **Язык и платформа:** Kotlin `2.4.21`, Java `25` (Temurin / OpenJDK 25), Gradle `9.1.0` (Kotlin DSL + Wrapper)
 - **Backend:** Spring Boot `4.2.1` (Spring WebMVC, Spring Actuator, Bean Validation), Spring Modulith `2.2.0`
-- **База данных и SQL:** PostgreSQL `18` (`postgres:18-alpine`), HikariCP, Flyway `12.11.0`, jOOQ `3.21.10` (версии управляются Spring Boot BOM `4.2.1` для runtime и `buildSrc`)
+- **База данных и SQL:** PostgreSQL `18` (`postgres:18-alpine`), HikariCP, Flyway `12.11.0`, jOOQ `3.21.10` (runtime-версии управляются Spring Boot BOM `4.2.1`; версии для кодогенерации в `buildSrc` закреплены в `backend/gradle/libs.versions.toml` и синхронизированы с BOM)
 - **Документация API:** OpenAPI `3.1` (`springdoc-openapi-starter-webmvc-ui` `3.3.1`)
 - **Качество кода и тесты:** ktlint (`org.jlleitschuh.gradle.ktlint` `15.0.1`), JUnit 5, Testcontainers `2.0.5` (`postgres:18-alpine`)
 - **Локальная инфраструктура:** Docker Compose (`postgres:18-alpine`, S3-совместимое объектное хранилище `pgsty/minio` и `pgsty/mc`, зафиксированные по `@sha256` digest)

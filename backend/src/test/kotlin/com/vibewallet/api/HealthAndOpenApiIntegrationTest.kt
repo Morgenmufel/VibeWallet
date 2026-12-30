@@ -12,13 +12,13 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HealthAndOpenApiIntegrationTest {
     @LocalServerPort
     private var port: Int = 0
 
-    private val httpClient: HttpClient = HttpClient.newHttpClient()
     private val jsonMapper: JsonMapper = JsonMapper.builder().build()
 
     @Test
@@ -27,10 +27,18 @@ class HealthAndOpenApiIntegrationTest {
             HttpRequest
                 .newBuilder()
                 .uri(URI.create("http://localhost:$port/health"))
+                .timeout(Duration.ofSeconds(10))
                 .GET()
                 .build()
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        val response =
+            HttpClient
+                .newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build()
+                .use { client ->
+                    client.send(request, HttpResponse.BodyHandlers.ofString())
+                }
 
         assertThat(response.statusCode()).isEqualTo(200)
         val payload = jsonMapper.readTree(response.body())
@@ -44,10 +52,18 @@ class HealthAndOpenApiIntegrationTest {
             HttpRequest
                 .newBuilder()
                 .uri(URI.create("http://localhost:$port/v3/api-docs"))
+                .timeout(Duration.ofSeconds(10))
                 .GET()
                 .build()
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        val response =
+            HttpClient
+                .newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build()
+                .use { client ->
+                    client.send(request, HttpResponse.BodyHandlers.ofString())
+                }
 
         assertThat(response.statusCode()).isEqualTo(200)
         val spec = jsonMapper.readTree(response.body())

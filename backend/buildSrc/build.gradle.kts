@@ -31,7 +31,7 @@ repositories {
 dependencies {
     implementation(libs.jooqCodegen)
     implementation(libs.flywayCore)
-    implementation(libs.flywayDatabasePostgresql)
-    implementation(libs.postgresqlDriver)
-    implementation(libs.testcontainersPostgresql)
+    implementation(libs.flywayDatabasePostgresqlCodegen)
+    implementation(libs.postgresqlDriverCodegen)
+    implementation(libs.testcontainersPostgresqlCodegen)
 }

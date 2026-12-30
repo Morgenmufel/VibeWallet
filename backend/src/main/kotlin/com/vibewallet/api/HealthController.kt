@@ -29,10 +29,16 @@ class HealthController(
                 ?.code
                 ?: Status.UNKNOWN.code
         val isHealthy = overallStatus == Status.UP.code && databaseStatus == Status.UP.code
+        val effectiveStatus =
+            when {
+                isHealthy -> Status.UP.code
+                overallStatus == Status.UP.code -> Status.DOWN.code
+                else -> overallStatus
+            }
         val httpStatus = if (isHealthy) HttpStatus.OK else HttpStatus.SERVICE_UNAVAILABLE
         return ResponseEntity.status(httpStatus).body(
             SystemHealthResponse(
-                status = overallStatus,
+                status = effectiveStatus,
                 database = databaseStatus,
             ),
         )

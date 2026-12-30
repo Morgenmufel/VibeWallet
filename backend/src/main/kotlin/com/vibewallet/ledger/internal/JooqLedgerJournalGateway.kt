@@ -64,10 +64,16 @@ internal class JooqLedgerJournalGateway(
     ): UUID {
         require(postings.size >= 2) { "Journal transaction requires at least two posting lines" }
 
-        val accountIds = postings.map { it.ledgerAccountId }.toTypedArray<UUID?>()
-        val currencyCodes = postings.map { it.currencyCode.value }.toTypedArray<String?>()
-        val directions = postings.map { it.postingDirection.name }.toTypedArray<String?>()
-        val amounts = postings.map { it.postingAmountMinor }.toTypedArray<Long?>()
+        val accountIds = arrayOfNulls<UUID>(postings.size)
+        val currencyCodes = arrayOfNulls<String>(postings.size)
+        val directions = arrayOfNulls<String>(postings.size)
+        val amounts = arrayOfNulls<Long>(postings.size)
+        postings.forEachIndexed { index, posting ->
+            accountIds[index] = posting.ledgerAccountId
+            currencyCodes[index] = posting.currencyCode.value
+            directions[index] = posting.postingDirection.name
+            amounts[index] = posting.postingAmountMinor
+        }
 
         return requireNotNull(
             recordJournalTransaction(

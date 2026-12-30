@@ -640,9 +640,17 @@ CREATE TRIGGER journal_transaction_append_only_trg
     BEFORE UPDATE OR DELETE ON ledger.journal_transaction
     FOR EACH ROW EXECUTE FUNCTION ledger.reject_immutable_journal_mutation();
 
+CREATE TRIGGER journal_transaction_no_truncate_trg
+    BEFORE TRUNCATE ON ledger.journal_transaction
+    FOR EACH STATEMENT EXECUTE FUNCTION ledger.reject_immutable_journal_mutation();
+
 CREATE TRIGGER ledger_posting_append_only_trg
     BEFORE UPDATE OR DELETE ON ledger.ledger_posting
     FOR EACH ROW EXECUTE FUNCTION ledger.reject_immutable_journal_mutation();
+
+CREATE TRIGGER ledger_posting_no_truncate_trg
+    BEFORE TRUNCATE ON ledger.ledger_posting
+    FOR EACH STATEMENT EXECUTE FUNCTION ledger.reject_immutable_journal_mutation();
 
 CREATE OR REPLACE FUNCTION audit.reject_immutable_audit_mutation()
 RETURNS trigger
@@ -658,6 +666,10 @@ CREATE TRIGGER audit_event_append_only_trg
     BEFORE UPDATE OR DELETE ON audit.audit_event
     FOR EACH ROW EXECUTE FUNCTION audit.reject_immutable_audit_mutation();
 
+CREATE TRIGGER audit_event_no_truncate_trg
+    BEFORE TRUNCATE ON audit.audit_event
+    FOR EACH STATEMENT EXECUTE FUNCTION audit.reject_immutable_audit_mutation();
+
 CREATE OR REPLACE FUNCTION operations.reject_immutable_transition_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -672,6 +684,10 @@ CREATE TRIGGER operation_state_transition_append_only_trg
     BEFORE UPDATE OR DELETE ON operations.operation_state_transition
     FOR EACH ROW EXECUTE FUNCTION operations.reject_immutable_transition_mutation();
 
+CREATE TRIGGER operation_state_transition_no_truncate_trg
+    BEFORE TRUNCATE ON operations.operation_state_transition
+    FOR EACH STATEMENT EXECUTE FUNCTION operations.reject_immutable_transition_mutation();
+
 CREATE OR REPLACE FUNCTION ledger.create_ledger_account(
     p_ledger_account_id uuid,
     p_currency_code varchar(3),
@@ -681,7 +697,7 @@ CREATE OR REPLACE FUNCTION ledger.create_ledger_account(
 ) RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, ledger
+SET search_path = pg_catalog, ledger, pg_temp
 AS $$
 BEGIN
     INSERT INTO ledger.ledger_account (id, currency_code, wallet_id, purpose, system_shard)
@@ -705,7 +721,7 @@ CREATE OR REPLACE FUNCTION ledger.record_journal_transaction(
 ) RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, ledger
+SET search_path = pg_catalog, ledger, pg_temp
 AS $$
 DECLARE
     v_count integer;
@@ -874,6 +890,7 @@ GRANT SELECT ON
 GRANT SELECT, INSERT ON
     kyc.kyc_check_result,
     kyc.kyc_decision,
+    wallets.wallet,
     pricing.operation_fee_rate,
     pricing.bank_payout_review_policy,
     pricing.operation_quote,
@@ -899,7 +916,6 @@ GRANT SELECT, INSERT, UPDATE ON
     kyc.simulated_registry_person,
     kyc.simulated_registry_identity_document,
     wallets.wallet_currency,
-    wallets.wallet,
     settlement.external_bank,
     settlement.external_bank_account,
     settlement.settlement_counterparty,

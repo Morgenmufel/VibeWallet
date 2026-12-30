@@ -271,20 +271,6 @@ class FlywaySchemaAndLedgerIntegrationTest {
             )
         }
 
-        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-            jdbcTemplate.update(
-                "UPDATE ledger.journal_transaction SET stage = 'RESERVE' WHERE id = ?",
-                depositTxId,
-            )
-        }
-
-        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-            jdbcTemplate.update(
-                "DELETE FROM ledger.ledger_posting WHERE journal_transaction_id = ?",
-                depositTxId,
-            )
-        }
-
         val auditEventId = UUID.randomUUID()
         jdbcTemplate.update(
             """
@@ -294,12 +280,6 @@ class FlywaySchemaAndLedgerIntegrationTest {
             auditEventId,
             fixture.principalId,
         )
-        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-            jdbcTemplate.update(
-                "UPDATE audit.audit_event SET action = 'MUTATED' WHERE id = ?",
-                auditEventId,
-            )
-        }
 
         jdbcTemplate.update(
             """
@@ -311,17 +291,59 @@ class FlywaySchemaAndLedgerIntegrationTest {
             fixture.operationId,
             fixture.principalId,
         )
-        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-            jdbcTemplate.update(
-                "UPDATE operations.operation_state_transition SET reason_code = 'MUTATED' WHERE monetary_operation_id = ?",
+
+        val migratorJdbc = PostgresTestContainer.newMigratorJdbcTemplate()
+        val migratorTx = PostgresTestContainer.newMigratorTransactionTemplate()
+
+        fun assertMigratorImmutableSqlState(action: () -> Unit) {
+            migratorTx.executeWithoutResult { status ->
+                status.setRollbackOnly()
+                assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE, action)
+            }
+        }
+
+        assertMigratorImmutableSqlState {
+            migratorJdbc.update(
+                "UPDATE ledger.journal_transaction SET stage = 'RESERVE' WHERE id = ?",
+                depositTxId,
+            )
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.update(
+                "DELETE FROM ledger.ledger_posting WHERE journal_transaction_id = ?",
+                depositTxId,
+            )
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.execute("TRUNCATE TABLE ledger.journal_transaction CASCADE")
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.execute("TRUNCATE TABLE ledger.ledger_posting")
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.update(
+                "UPDATE audit.audit_event SET action = 'MUTATED' WHERE id = ?",
+                auditEventId,
+            )
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.execute("TRUNCATE TABLE audit.audit_event")
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.update(
+                "UPDATE operations.operation_state_transition SET reason_code = 'MUTATED' " +
+                    "WHERE monetary_operation_id = ?",
                 fixture.operationId,
             )
         }
-        assertSqlState(SQL_STATE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-            jdbcTemplate.update(
+        assertMigratorImmutableSqlState {
+            migratorJdbc.update(
                 "DELETE FROM operations.operation_state_transition WHERE monetary_operation_id = ?",
                 fixture.operationId,
             )
+        }
+        assertMigratorImmutableSqlState {
+            migratorJdbc.execute("TRUNCATE TABLE operations.operation_state_transition")
         }
     }
 
@@ -332,7 +354,7 @@ class FlywaySchemaAndLedgerIntegrationTest {
         val walletAccountId = UUID.randomUUID()
         val systemAccountId = UUID.randomUUID()
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update(
                 """
                 INSERT INTO ledger.journal_transaction (id, monetary_operation_id, stage)
@@ -343,38 +365,44 @@ class FlywaySchemaAndLedgerIntegrationTest {
             )
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update("UPDATE ledger.ledger_account_balance SET balance_minor = 999999")
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update("DELETE FROM audit.audit_event")
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update("DELETE FROM operations.monetary_operation WHERE id = ?", fixture.operationId)
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update("DELETE FROM kyc.kyc_decision")
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update("DELETE FROM pricing.operation_fee_rate")
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update(
                 "INSERT INTO identity.security_role (code, label, description) VALUES ('OWNER', 'X', 'Y')",
             )
         }
 
-        assertRoleSqlState("vibewallet_app", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
             jdbcTemplate.update("UPDATE settlement.supported_country SET name = 'X' WHERE code = 'RU'")
         }
 
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            jdbcTemplate.update(
+                "UPDATE wallets.wallet SET wallet_number = 'MUTATED' WHERE id = ?",
+                fixture.usdWalletId,
+            )
+        }
+
         transactionTemplate.executeWithoutResult {
-            jdbcTemplate.execute("SET LOCAL ROLE vibewallet_app")
             ledgerJournalGateway.createWalletAccount(
                 ledgerAccountId = walletAccountId,
                 currencyCode = usd,
@@ -401,25 +429,37 @@ class FlywaySchemaAndLedgerIntegrationTest {
 
         assertThat(fetchBalanceMinor(walletAccountId)).isEqualTo(2_500L)
 
+        val migratorJdbc = PostgresTestContainer.newMigratorJdbcTemplate()
+        val migratorTx = PostgresTestContainer.newMigratorTransactionTemplate()
+
         val readonlyVisibleCurrencies =
-            transactionTemplate.execute {
-                jdbcTemplate.execute("SET LOCAL ROLE vibewallet_readonly")
-                jdbcTemplate.queryForObject("SELECT COUNT(*) FROM wallets.wallet_currency", Int::class.java)
+            migratorTx.execute { status ->
+                status.setRollbackOnly()
+                migratorJdbc.execute("SET LOCAL ROLE vibewallet_readonly")
+                migratorJdbc.queryForObject("SELECT COUNT(*) FROM wallets.wallet_currency", Int::class.java)
             }
         assertThat(readonlyVisibleCurrencies).isEqualTo(10)
 
-        assertRoleSqlState("vibewallet_readonly", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
-            jdbcTemplate.update(
-                "INSERT INTO wallets.wallet_currency (code, name, minor_unit_scale) VALUES ('ZZZ', 'Nope', 2)",
-            )
+        migratorTx.executeWithoutResult { status ->
+            status.setRollbackOnly()
+            migratorJdbc.execute("SET LOCAL ROLE vibewallet_readonly")
+            assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+                migratorJdbc.update(
+                    "INSERT INTO wallets.wallet_currency (code, name, minor_unit_scale) VALUES ('ZZZ', 'Nope', 2)",
+                )
+            }
         }
 
-        assertRoleSqlState("vibewallet_readonly", SQL_STATE_INSUFFICIENT_PRIVILEGE) {
-            jdbcTemplate.queryForObject(
-                "SELECT ledger.create_ledger_account(?, 'USD', NULL, 'BANK_CLEARING', 99::smallint)",
-                UUID::class.java,
-                UUID.randomUUID(),
-            )
+        migratorTx.executeWithoutResult { status ->
+            status.setRollbackOnly()
+            migratorJdbc.execute("SET LOCAL ROLE vibewallet_readonly")
+            assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+                migratorJdbc.queryForObject(
+                    "SELECT ledger.create_ledger_account(?, 'USD', NULL, 'BANK_CLEARING', 99::smallint)",
+                    UUID::class.java,
+                    UUID.randomUUID(),
+                )
+            }
         }
     }
 
@@ -436,18 +476,6 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 "Expected SQLException cause for $expectedSqlState, got $thrown"
             }
         assertThat(sqlException.sqlState).isEqualTo(expectedSqlState)
-    }
-
-    private fun assertRoleSqlState(
-        role: String,
-        expectedSqlState: String,
-        action: () -> Unit,
-    ) {
-        transactionTemplate.executeWithoutResult { status ->
-            status.setRollbackOnly()
-            jdbcTemplate.execute("SET LOCAL ROLE $role")
-            assertSqlState(expectedSqlState, action)
-        }
     }
 
     private fun findSqlException(throwable: Throwable?): SQLException? {

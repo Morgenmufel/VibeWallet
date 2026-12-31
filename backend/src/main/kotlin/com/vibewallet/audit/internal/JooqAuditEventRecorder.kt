@@ -15,7 +15,6 @@ internal class JooqAuditEventRecorder(
     private val dslContext: DSLContext,
     private val jsonMapper: JsonMapper,
 ) : AuditEventRecorder {
-    @Transactional
     override fun record(event: RecordAuditEvent) {
         dslContext
             .insertInto(AUDIT_EVENT)

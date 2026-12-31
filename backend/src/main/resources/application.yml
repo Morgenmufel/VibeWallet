@@ -11,6 +11,24 @@ spring:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
       minimum-idle: ${DB_POOL_MIN_IDLE:4}
       connection-timeout: 5000
+      connection-init-sql: >-
+        DO $check_runtime_role$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles
+            WHERE rolname = 'vibewallet_app' AND pg_has_role(current_user, oid, 'USAGE')
+          ) OR current_user = 'vibewallet_readonly' OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles
+            WHERE pg_has_role(current_user, oid, 'MEMBER')
+              AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+          ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_database
+            WHERE datname = current_database() AND pg_has_role(current_user, datdba, 'MEMBER')
+          ) THEN
+            RAISE EXCEPTION 'The datasource requires a limited VibeWallet runtime role' USING ERRCODE = '42501';
+          END IF;
+        END;
+        $check_runtime_role$;
       idle-timeout: 300000
       max-lifetime: 1800000
   flyway:

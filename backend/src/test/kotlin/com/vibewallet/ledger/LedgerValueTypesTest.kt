@@ -28,7 +28,7 @@ class LedgerValueTypesTest {
     @Test
     fun `rejects non-positive posting amount`() {
         assertThatThrownBy {
-            JournalPostingLine(
+            LedgerPosting(
                 ledgerAccountId = UUID.randomUUID(),
                 currencyCode = CurrencyCode("RUB"),
                 postingDirection = PostingDirection.DEBIT,
@@ -43,7 +43,7 @@ class LedgerValueTypesTest {
         val gateway = JooqLedgerJournalGateway(dslContext)
 
         assertThatThrownBy {
-            gateway.createSystemAccount(
+            gateway.createSystemLedgerAccount(
                 ledgerAccountId = UUID.randomUUID(),
                 currencyCode = CurrencyCode("RUB"),
                 purpose = SystemLedgerAccountPurpose.BANK_CLEARING,
@@ -60,7 +60,7 @@ class LedgerValueTypesTest {
         val gateway = JooqLedgerJournalGateway(dslContext)
         val singleLine =
             listOf(
-                JournalPostingLine(
+                LedgerPosting(
                     ledgerAccountId = UUID.randomUUID(),
                     currencyCode = CurrencyCode("RUB"),
                     postingDirection = PostingDirection.DEBIT,

@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     `kotlin-dsl`
+    alias(libs.plugins.ktlint)
 }
 
 java {
@@ -34,4 +35,9 @@ dependencies {
     implementation(libs.flywayDatabasePostgresqlCodegen)
     implementation(libs.postgresqlDriverCodegen)
     implementation(libs.testcontainersPostgresqlCodegen)
+}
+
+// The backend always resolves this JAR before running its tasks.
+tasks.named("jar") {
+    dependsOn(tasks.named("ktlintCheck"))
 }

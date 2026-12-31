@@ -3,9 +3,10 @@ package com.vibewallet.ledger
 import com.vibewallet.PostgresTestContainer
 import com.vibewallet.identity.SecurityRoleCatalog
 import com.vibewallet.identity.SecurityRoleCode
-import com.vibewallet.owners.OwnerReferenceCatalog
+import com.vibewallet.owners.WalletOwnerTypeCatalog
 import com.vibewallet.settlement.SupportedCountryCatalog
 import com.vibewallet.wallets.WalletCurrencyCatalog
+import com.zaxxer.hikari.HikariDataSource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
 import org.jooq.DSLContext
@@ -36,7 +37,7 @@ class FlywaySchemaAndLedgerIntegrationTest {
     private lateinit var securityRoleCatalog: SecurityRoleCatalog
 
     @Autowired
-    private lateinit var ownerReferenceCatalog: OwnerReferenceCatalog
+    private lateinit var walletOwnerTypeCatalog: WalletOwnerTypeCatalog
 
     @Autowired
     private lateinit var supportedCountryCatalog: SupportedCountryCatalog
@@ -96,7 +97,7 @@ class FlywaySchemaAndLedgerIntegrationTest {
             assertThat(country.defaultCurrencyCode).isEqualTo("RUB")
         }
 
-        val ownerTypes = ownerReferenceCatalog.findEnabledOwnerTypes()
+        val ownerTypes = walletOwnerTypeCatalog.findEnabledWalletOwnerTypes()
         assertThat(ownerTypes).anySatisfy { ownerType ->
             assertThat(ownerType.code).isEqualTo("INDIVIDUAL")
             assertThat(ownerType.personalRegistrationEnabled).isTrue()
@@ -142,31 +143,31 @@ class FlywaySchemaAndLedgerIntegrationTest {
         val rubFxPositionAccountId = UUID.randomUUID()
         val usdFxPositionAccountId = UUID.randomUUID()
 
-        ledgerJournalGateway.createWalletAccount(
+        ledgerJournalGateway.createWalletLedgerAccount(
             ledgerAccountId = rubWalletAccountId,
             currencyCode = rub,
             walletId = fixture.rubWalletId,
             purpose = WalletLedgerAccountPurpose.WALLET_AVAILABLE,
         )
-        ledgerJournalGateway.createWalletAccount(
+        ledgerJournalGateway.createWalletLedgerAccount(
             ledgerAccountId = usdWalletAccountId,
             currencyCode = usd,
             walletId = fixture.usdWalletId,
             purpose = WalletLedgerAccountPurpose.WALLET_AVAILABLE,
         )
-        ledgerJournalGateway.createSystemAccount(
+        ledgerJournalGateway.createSystemLedgerAccount(
             ledgerAccountId = rubClearingAccountId,
             currencyCode = rub,
             purpose = SystemLedgerAccountPurpose.BANK_CLEARING,
             systemShard = nextSystemShard(rub, SystemLedgerAccountPurpose.BANK_CLEARING),
         )
-        ledgerJournalGateway.createSystemAccount(
+        ledgerJournalGateway.createSystemLedgerAccount(
             ledgerAccountId = rubFxPositionAccountId,
             currencyCode = rub,
             purpose = SystemLedgerAccountPurpose.FX_POSITION,
             systemShard = nextSystemShard(rub, SystemLedgerAccountPurpose.FX_POSITION),
         )
-        ledgerJournalGateway.createSystemAccount(
+        ledgerJournalGateway.createSystemLedgerAccount(
             ledgerAccountId = usdFxPositionAccountId,
             currencyCode = usd,
             purpose = SystemLedgerAccountPurpose.FX_POSITION,
@@ -180,8 +181,8 @@ class FlywaySchemaAndLedgerIntegrationTest {
             stage = JournalTransactionStage.POST,
             postings =
                 listOf(
-                    JournalPostingLine(rubClearingAccountId, rub, PostingDirection.DEBIT, 10_000L),
-                    JournalPostingLine(rubWalletAccountId, rub, PostingDirection.CREDIT, 10_000L),
+                    LedgerPosting(rubClearingAccountId, rub, PostingDirection.DEBIT, 10_000L),
+                    LedgerPosting(rubWalletAccountId, rub, PostingDirection.CREDIT, 10_000L),
                 ),
         )
 
@@ -200,10 +201,10 @@ class FlywaySchemaAndLedgerIntegrationTest {
             stage = JournalTransactionStage.POST,
             postings =
                 listOf(
-                    JournalPostingLine(rubWalletAccountId, rub, PostingDirection.DEBIT, 1_000L),
-                    JournalPostingLine(rubFxPositionAccountId, rub, PostingDirection.CREDIT, 1_000L),
-                    JournalPostingLine(usdFxPositionAccountId, usd, PostingDirection.DEBIT, 12L),
-                    JournalPostingLine(usdWalletAccountId, usd, PostingDirection.CREDIT, 12L),
+                    LedgerPosting(rubWalletAccountId, rub, PostingDirection.DEBIT, 1_000L),
+                    LedgerPosting(rubFxPositionAccountId, rub, PostingDirection.CREDIT, 1_000L),
+                    LedgerPosting(usdFxPositionAccountId, usd, PostingDirection.DEBIT, 12L),
+                    LedgerPosting(usdWalletAccountId, usd, PostingDirection.CREDIT, 12L),
                 ),
         )
 
@@ -220,8 +221,8 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 stage = JournalTransactionStage.RESERVE,
                 postings =
                     listOf(
-                        JournalPostingLine(rubWalletAccountId, rub, PostingDirection.DEBIT, 500L),
-                        JournalPostingLine(rubClearingAccountId, rub, PostingDirection.CREDIT, 400L),
+                        LedgerPosting(rubWalletAccountId, rub, PostingDirection.DEBIT, 500L),
+                        LedgerPosting(rubClearingAccountId, rub, PostingDirection.CREDIT, 400L),
                     ),
             )
         }
@@ -233,8 +234,8 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 stage = JournalTransactionStage.CAPTURE,
                 postings =
                     listOf(
-                        JournalPostingLine(rubWalletAccountId, rub, PostingDirection.DEBIT, 9_001L),
-                        JournalPostingLine(rubClearingAccountId, rub, PostingDirection.CREDIT, 9_001L),
+                        LedgerPosting(rubWalletAccountId, rub, PostingDirection.DEBIT, 9_001L),
+                        LedgerPosting(rubClearingAccountId, rub, PostingDirection.CREDIT, 9_001L),
                     ),
             )
         }
@@ -246,8 +247,8 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 stage = JournalTransactionStage.RELEASE,
                 postings =
                     listOf(
-                        JournalPostingLine(rubWalletAccountId, usd, PostingDirection.DEBIT, 100L),
-                        JournalPostingLine(usdFxPositionAccountId, usd, PostingDirection.CREDIT, 100L),
+                        LedgerPosting(rubWalletAccountId, usd, PostingDirection.DEBIT, 100L),
+                        LedgerPosting(usdFxPositionAccountId, usd, PostingDirection.CREDIT, 100L),
                     ),
             )
         }
@@ -348,13 +349,13 @@ class FlywaySchemaAndLedgerIntegrationTest {
     }
 
     @Test
-    fun `database roles enforce least privilege for vibewallet_app and vibewallet_readonly`() {
+    fun `database roles enforce least privilege for a custom runtime login and the read-only role`() {
         val fixture = createWalletAndOperationFixture()
         val usd = CurrencyCode("USD")
         val walletAccountId = UUID.randomUUID()
         val systemAccountId = UUID.randomUUID()
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertRuntimeWriteDenied {
             jdbcTemplate.update(
                 """
                 INSERT INTO ledger.journal_transaction (id, monetary_operation_id, stage)
@@ -365,37 +366,40 @@ class FlywaySchemaAndLedgerIntegrationTest {
             )
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
-            jdbcTemplate.update("UPDATE ledger.ledger_account_balance SET balance_minor = 999999")
+        assertRuntimeWriteDenied {
+            jdbcTemplate.update(
+                "UPDATE ledger.ledger_account_balance SET balance_minor = 999999 WHERE ledger_account_id = ?",
+                walletAccountId,
+            )
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
-            jdbcTemplate.update("DELETE FROM audit.audit_event")
+        assertRuntimeWriteDenied {
+            jdbcTemplate.update("DELETE FROM audit.audit_event WHERE id = ?", UUID.randomUUID())
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertRuntimeWriteDenied {
             jdbcTemplate.update("DELETE FROM operations.monetary_operation WHERE id = ?", fixture.operationId)
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
-            jdbcTemplate.update("DELETE FROM kyc.kyc_decision")
+        assertRuntimeWriteDenied {
+            jdbcTemplate.update("DELETE FROM kyc.kyc_decision WHERE kyc_application_id = ?", UUID.randomUUID())
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
-            jdbcTemplate.update("DELETE FROM pricing.operation_fee_rate")
+        assertRuntimeWriteDenied {
+            jdbcTemplate.update("DELETE FROM pricing.operation_fee_rate WHERE id = ?", UUID.randomUUID())
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertRuntimeWriteDenied {
             jdbcTemplate.update(
                 "INSERT INTO identity.security_role (code, label, description) VALUES ('OWNER', 'X', 'Y')",
             )
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertRuntimeWriteDenied {
             jdbcTemplate.update("UPDATE settlement.supported_country SET name = 'X' WHERE code = 'RU'")
         }
 
-        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+        assertRuntimeWriteDenied {
             jdbcTemplate.update(
                 "UPDATE wallets.wallet SET wallet_number = 'MUTATED' WHERE id = ?",
                 fixture.usdWalletId,
@@ -403,13 +407,13 @@ class FlywaySchemaAndLedgerIntegrationTest {
         }
 
         transactionTemplate.executeWithoutResult {
-            ledgerJournalGateway.createWalletAccount(
+            ledgerJournalGateway.createWalletLedgerAccount(
                 ledgerAccountId = walletAccountId,
                 currencyCode = usd,
                 walletId = fixture.usdWalletId,
                 purpose = WalletLedgerAccountPurpose.WALLET_AVAILABLE,
             )
-            ledgerJournalGateway.createSystemAccount(
+            ledgerJournalGateway.createSystemLedgerAccount(
                 ledgerAccountId = systemAccountId,
                 currencyCode = usd,
                 purpose = SystemLedgerAccountPurpose.BANK_CLEARING,
@@ -421,8 +425,8 @@ class FlywaySchemaAndLedgerIntegrationTest {
                 stage = JournalTransactionStage.POST,
                 postings =
                     listOf(
-                        JournalPostingLine(systemAccountId, usd, PostingDirection.DEBIT, 2_500L),
-                        JournalPostingLine(walletAccountId, usd, PostingDirection.CREDIT, 2_500L),
+                        LedgerPosting(systemAccountId, usd, PostingDirection.DEBIT, 2_500L),
+                        LedgerPosting(walletAccountId, usd, PostingDirection.CREDIT, 2_500L),
                     ),
             )
         }
@@ -460,6 +464,75 @@ class FlywaySchemaAndLedgerIntegrationTest {
                     UUID.randomUUID(),
                 )
             }
+        }
+    }
+
+    @Test
+    fun `journal applies a wide system account delta when final balances fit in bigint`() {
+        val fixture = createWalletAndOperationFixture()
+        val rub = CurrencyCode("RUB")
+        val creditAccountId = UUID.randomUUID()
+        val debitAccountId = UUID.randomUUID()
+        val accountPurpose = SystemLedgerAccountPurpose.BANK_CLEARING
+        val startingSystemShard = nextSystemShard(rub, accountPurpose)
+        val journalTransactionId = UUID.randomUUID()
+
+        ledgerJournalGateway.createSystemLedgerAccount(creditAccountId, rub, accountPurpose, startingSystemShard)
+        ledgerJournalGateway.createSystemLedgerAccount(
+            debitAccountId,
+            rub,
+            accountPurpose,
+            (startingSystemShard + 1).toShort(),
+        )
+        ledgerJournalGateway.recordJournalTransaction(
+            journalTransactionId = UUID.randomUUID(),
+            monetaryOperationId = fixture.operationId,
+            stage = JournalTransactionStage.POST,
+            postings =
+                listOf(
+                    LedgerPosting(creditAccountId, rub, PostingDirection.DEBIT, 1L),
+                    LedgerPosting(debitAccountId, rub, PostingDirection.CREDIT, 1L),
+                ),
+        )
+
+        ledgerJournalGateway.recordJournalTransaction(
+            journalTransactionId = journalTransactionId,
+            monetaryOperationId = fixture.operationId,
+            stage = JournalTransactionStage.RETURN,
+            postings =
+                listOf(
+                    LedgerPosting(creditAccountId, rub, PostingDirection.CREDIT, Long.MAX_VALUE),
+                    LedgerPosting(creditAccountId, rub, PostingDirection.CREDIT, 1L),
+                    LedgerPosting(debitAccountId, rub, PostingDirection.DEBIT, Long.MAX_VALUE),
+                    LedgerPosting(debitAccountId, rub, PostingDirection.DEBIT, 1L),
+                ),
+        )
+
+        assertThat(fetchBalanceMinor(creditAccountId)).isEqualTo(Long.MAX_VALUE)
+        assertThat(fetchBalanceMinor(debitAccountId)).isEqualTo(-Long.MAX_VALUE)
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ledger.ledger_posting WHERE journal_transaction_id = ?",
+                Int::class.java,
+                journalTransactionId,
+            ),
+        ).isEqualTo(4)
+    }
+
+    @Test
+    fun `runtime connection check rejects the database owner`() {
+        val runtimeRoleCheck = (jdbcTemplate.dataSource as HikariDataSource).connectionInitSql
+        val migratorJdbc = PostgresTestContainer.newMigratorJdbcTemplate()
+
+        assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE) {
+            migratorJdbc.execute(runtimeRoleCheck)
+        }
+    }
+
+    private fun assertRuntimeWriteDenied(action: () -> Unit) {
+        transactionTemplate.executeWithoutResult { transaction ->
+            transaction.setRollbackOnly()
+            assertSqlState(SQL_STATE_INSUFFICIENT_PRIVILEGE, action)
         }
     }
 

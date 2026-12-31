@@ -1,9 +1,9 @@
 package com.vibewallet.ledger.internal
 
 import com.vibewallet.ledger.CurrencyCode
-import com.vibewallet.ledger.JournalPostingLine
 import com.vibewallet.ledger.JournalTransactionStage
 import com.vibewallet.ledger.LedgerJournalGateway
+import com.vibewallet.ledger.LedgerPosting
 import com.vibewallet.ledger.SystemLedgerAccountPurpose
 import com.vibewallet.ledger.WalletLedgerAccountPurpose
 import org.jooq.DSLContext
@@ -18,7 +18,7 @@ internal class JooqLedgerJournalGateway(
     private val dslContext: DSLContext,
 ) : LedgerJournalGateway {
     @Transactional
-    override fun createWalletAccount(
+    override fun createWalletLedgerAccount(
         ledgerAccountId: UUID,
         currencyCode: CurrencyCode,
         walletId: UUID,
@@ -36,7 +36,7 @@ internal class JooqLedgerJournalGateway(
         )
 
     @Transactional
-    override fun createSystemAccount(
+    override fun createSystemLedgerAccount(
         ledgerAccountId: UUID,
         currencyCode: CurrencyCode,
         purpose: SystemLedgerAccountPurpose,
@@ -60,19 +60,19 @@ internal class JooqLedgerJournalGateway(
         journalTransactionId: UUID,
         monetaryOperationId: UUID,
         stage: JournalTransactionStage,
-        postings: List<JournalPostingLine>,
+        postings: List<LedgerPosting>,
     ): UUID {
         require(postings.size >= 2) { "Journal transaction requires at least two posting lines" }
 
-        val accountIds = arrayOfNulls<UUID>(postings.size)
+        val ledgerAccountIds = arrayOfNulls<UUID>(postings.size)
         val currencyCodes = arrayOfNulls<String>(postings.size)
-        val directions = arrayOfNulls<String>(postings.size)
-        val amounts = arrayOfNulls<Long>(postings.size)
+        val postingDirections = arrayOfNulls<String>(postings.size)
+        val postingAmountsMinor = arrayOfNulls<Long>(postings.size)
         postings.forEachIndexed { index, posting ->
-            accountIds[index] = posting.ledgerAccountId
+            ledgerAccountIds[index] = posting.ledgerAccountId
             currencyCodes[index] = posting.currencyCode.value
-            directions[index] = posting.postingDirection.name
-            amounts[index] = posting.postingAmountMinor
+            postingDirections[index] = posting.postingDirection.name
+            postingAmountsMinor[index] = posting.postingAmountMinor
         }
 
         return requireNotNull(
@@ -81,10 +81,10 @@ internal class JooqLedgerJournalGateway(
                 pJournalTransactionId = journalTransactionId,
                 pMonetaryOperationId = monetaryOperationId,
                 pStage = stage.name,
-                pLedgerAccountIds = accountIds,
+                pLedgerAccountIds = ledgerAccountIds,
                 pCurrencyCodes = currencyCodes,
-                pPostingDirections = directions,
-                pPostingAmountsMinor = amounts,
+                pPostingDirections = postingDirections,
+                pPostingAmountsMinor = postingAmountsMinor,
             ),
         )
     }

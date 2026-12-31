@@ -31,7 +31,7 @@
   - `backend/src/main/resources/db/migration/V1__init_wallet_core.sql` — первая миграция Flyway (10 схем, таблицы, append-only триггеры на `ledger.*`, `audit.audit_event`, `operations.operation_state_transition`, процедуры `ledger.create_ledger_account` и `ledger.record_journal_transaction`, роли БД `vibewallet_app` и `vibewallet_readonly` с минимальными привилегиями, справочники: страна `RU`, 10 валют, тип владельца `INDIVIDUAL`, 6 ролей, системный принципал `SYSTEM`)
   - `backend/src/test/kotlin/com/vibewallet/` — тесты Spring Modulith (`ModularityTests.kt`), unit-тесты (`HealthControllerTest.kt`, `LedgerValueTypesTest.kt`) и интеграционные тесты против PostgreSQL 18 в Testcontainers (`HealthAndOpenApiIntegrationTest.kt`, `FlywaySchemaAndLedgerIntegrationTest.kt`)
   - `backend/buildSrc/` — Gradle-задача `com.vibewallet.codegen.GenerateJooqFromFlywayTask` для кодогенерации jOOQ DSL из миграций Flyway на PostgreSQL 18
-- `infra/postgres/01-create-roles.sh` — init-скрипт создания login-роли `POSTGRES_APP_USER` (при нестандартном имени наследует групповую роль `vibewallet_app`)
+- `infra/postgres/start-postgres.sh` проверяет имена ролей при каждом запуске. `infra/postgres/01-create-roles.sh` создаёт ограниченный логин приложения и связывает его с групповой ролью `vibewallet_app` на чистой БД.
 - `docker-compose.yml` и `.env.example` — локальное окружение PostgreSQL 18 и MinIO (S3)
 - `docs/` и `GLOSSARY.md` — глоссарий предметной области, ADR (`docs/adr/0001-mvp-architecture.md`) и проектный DDL/API/Data дизайн
 
@@ -56,6 +56,7 @@
 
    - PostgreSQL 18: `localhost:5432` (БД `vibewallet`, мигратор `vibewallet_migrator`, роль приложения `vibewallet_app`)
    - MinIO S3 API: `http://localhost:9000` (консоль: `http://localhost:9001`, приватный бакет `vibewallet-kyc-local`)
+   - PostgreSQL, S3 API и консоль публикуются на `127.0.0.1`. Имена мигратора и приложения задавайте раздельно. `vibewallet_readonly` зарезервирована для чтения.
 
 3. Запустите backend из каталога `backend/` — по умолчанию Flyway выполняется под `vibewallet_migrator`, а runtime HikariCP подключается под ограниченной ролью `vibewallet_app`:
 
@@ -65,6 +66,8 @@
    ```
 
    Если вы изменили значения в `.env`, подгрузите их перед запуском (`set -a && source ../.env && set +a` на Linux/macOS или задайте соответствующие переменные окружения в PowerShell).
+
+   На стенде применяйте миграции отдельным запуском с учётной записью мигратора. Для процесса приложения задайте `SPRING_FLYWAY_ENABLED=false`, ограниченный логин и пароль из конфигурации среды. HikariCP проверяет права пользователя при установлении соединения.
 
 4. Проверка эндпоинтов:
 
@@ -93,6 +96,7 @@
   ```bash
   ./gradlew ktlintCheck
   ./gradlew ktlintFormat
+  ./gradlew -p buildSrc ktlintFormat
   ```
 
 - **Запуск полного набора тестов:**

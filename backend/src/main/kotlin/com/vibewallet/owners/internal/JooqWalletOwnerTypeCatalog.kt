@@ -1,18 +1,18 @@
 package com.vibewallet.owners.internal
 
-import com.vibewallet.owners.OwnerReferenceCatalog
 import com.vibewallet.owners.WalletOwnerType
+import com.vibewallet.owners.WalletOwnerTypeCatalog
 import org.jooq.DSLContext
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
 import vibewallet.jooq.owners.tables.references.WALLET_OWNER_TYPE
 
 @Repository
-internal class JooqOwnerReferenceCatalog(
+internal class JooqWalletOwnerTypeCatalog(
     private val dslContext: DSLContext,
-) : OwnerReferenceCatalog {
+) : WalletOwnerTypeCatalog {
     @Transactional(readOnly = true)
-    override fun findEnabledOwnerTypes(): List<WalletOwnerType> =
+    override fun findEnabledWalletOwnerTypes(): List<WalletOwnerType> =
         dslContext
             .select(
                 WALLET_OWNER_TYPE.ID,

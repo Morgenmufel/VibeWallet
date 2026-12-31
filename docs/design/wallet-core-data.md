@@ -6,7 +6,7 @@
 
 | Область | Таблицы и связи |
 | --- | --- |
-| Доступ | `security_role` — фиксированный справочник 6 ролей приложения. `security_principal` идентифицирует человека, интеграционного клиента или систему. `principal_role_grant` (с FK на `security_role`), `login_credential` и `login_session` хранят права, проверочные значения учётных данных и сроки сессий. |
+| Доступ | `security_role` — фиксированный справочник 6 ролей приложения. `security_principal` идентифицирует человека, интеграционного клиента или систему. `principal_role_grant` (с FK на `security_role`), `login_credential` и `login_session` хранят права, проверочные значения учётных данных и сроки сессий. `integration_action_permission` выдаёт интеграционному клиенту право на действие от имени явно указанного владельца кошелька. |
 | Владельцы | `wallet_owner_type` — управляемый справочник. `wallet_owner` связан с одной учётной записью. `wallet_owner_freeze` хранит основания, автора и время каждого ограничения. |
 | KYC | `kyc_application` хранит снимок анкеты. `kyc_capture_session` и `kyc_capture_artifact` связывают материалы с сессией съёмки. `kyc_check_result` хранит отдельные попытки, `kyc_decision` — итог. Тестовые `simulated_registry_person`, `simulated_registry_identity_document` и `simulated_watchlist_entry` изолированы от профилей. |
 | Кошельки и учёт | `wallet_currency` задаёт точность валюты. `wallet` принадлежит владельцу и имеет уникальный номер. `ledger_account` связывает кошелёк с учётными счетами, `ledger_account_balance` хранит текущие остатки. `journal_transaction` и `ledger_posting` хранят неизменяемые проводки. |

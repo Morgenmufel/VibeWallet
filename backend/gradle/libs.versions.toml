@@ -1,0 +1,48 @@
+[versions]
+kotlin = "2.4.21"
+springBoot = "4.2.1"
+springModulith = "2.2.0"
+springdocOpenapi = "3.3.1"
+# Keep aligned with spring-boot-dependencies (4.2.1); shared by backend and buildSrc.
+jooq = "3.21.10"
+flyway = "12.11.0"
+postgresql = "42.7.15"
+testcontainers = "2.0.5"
+ktlintPlugin = "15.0.1"
+
+[libraries]
+springBootBom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
+springModulithBom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "springModulith" }
+
+springBootStarterWebmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
+springBootStarterActuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+springBootStarterValidation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+springBootStarterJooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
+springBootStarterFlyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
+springBootStarterTest = { module = "org.springframework.boot:spring-boot-starter-test" }
+
+springModulithStarterCore = { module = "org.springframework.modulith:spring-modulith-starter-core" }
+springModulithStarterTest = { module = "org.springframework.modulith:spring-modulith-starter-test" }
+
+springdocOpenapiWebmvcUi = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdocOpenapi" }
+flywayDatabasePostgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+postgresqlDriver = { module = "org.postgresql:postgresql" }
+kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
+jacksonModuleKotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
+
+junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher" }
+testcontainersJunitJupiter = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+testcontainersPostgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+
+# Pinned entries for buildSrc (cannot import Spring Boot BOM due to Gradle embedded Kotlin 2.2.0).
+flywayCore = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flywayDatabasePostgresqlCodegen = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+jooqCodegen = { module = "org.jooq:jooq-codegen", version.ref = "jooq" }
+postgresqlDriverCodegen = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+testcontainersPostgresqlCodegen = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+
+[plugins]
+kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlinSpring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+springBoot = { id = "org.springframework.boot", version.ref = "springBoot" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintPlugin" }

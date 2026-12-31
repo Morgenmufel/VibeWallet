@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: vibewallet-postgres
+    entrypoint: ["/bin/sh", "/opt/vibewallet/start-postgres.sh"]
+    command: ["postgres"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vibewallet}
+      POSTGRES_USER: ${POSTGRES_MIGRATOR_USER:-vibewallet_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:-vibewallet_migrator_local_dev}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-vibewallet_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-vibewallet_app_local_dev}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./infra/postgres/start-postgres.sh:/opt/vibewallet/start-postgres.sh:ro
+      - ./infra/postgres/01-create-roles.sh:/docker-entrypoint-initdb.d/01-create-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  minio:
+    # RELEASE.2026-08-04T00-00-00Z
+    image: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    container_name: vibewallet-s3
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-vibewallet_s3_dev}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-vibewallet_s3_secret_dev}
+    ports:
+      - "127.0.0.1:${S3_API_PORT:-9000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  minio-init:
+    # RELEASE.2026-12-26T00-00-00Z
+    image: pgsty/mc@sha256:20164e69395ae07edfb81e9a5160cda33e36e86cdfabba6f11b7c3b8e5b5c8af
+    container_name: vibewallet-s3-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-vibewallet_s3_dev}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-vibewallet_s3_secret_dev}
+      S3_KYC_BUCKET: ${S3_KYC_BUCKET:-vibewallet-kyc-local}
+    entrypoint: ["/bin/sh", "-eu", "-c"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$S3_KYC_BUCKET"
+        mc anonymous set none "local/$$S3_KYC_BUCKET"
+    restart: "no"
+
+volumes:
+  postgres_data:
+  minio_data:

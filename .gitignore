@@ -1,0 +1,25 @@
+# Build and Gradle outputs
+.gradle/
+**/.gradle/
+/build/
+/backend/build/
+/backend/buildSrc/build/
+**/.kotlin/
+/out/
+/backend/out/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Environment and local secrets
+.env
+.env.local
+*.local
+
+# OS metadata
+.DS_Store
+Thumbs.db

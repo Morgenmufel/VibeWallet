@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: vibewallet
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:vibewallet}}
+    username: ${POSTGRES_APP_USER:vibewallet_app}
+    password: ${POSTGRES_APP_PASSWORD:vibewallet_app_local_dev}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: vibewallet-hikari
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:4}
+      connection-timeout: 5000
+      connection-init-sql: >-
+        DO $check_runtime_role$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles
+            WHERE rolname = 'vibewallet_app' AND pg_has_role(current_user, oid, 'USAGE')
+          ) OR current_user = 'vibewallet_readonly' OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles
+            WHERE pg_has_role(current_user, oid, 'MEMBER')
+              AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+          ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_database
+            WHERE datname = current_database() AND pg_has_role(current_user, datdba, 'MEMBER')
+          ) THEN
+            RAISE EXCEPTION 'The datasource requires a limited VibeWallet runtime role' USING ERRCODE = '42501';
+          END IF;
+        END;
+        $check_runtime_role$;
+      idle-timeout: 300000
+      max-lifetime: 1800000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: ${POSTGRES_MIGRATOR_USER:vibewallet_migrator}
+    password: ${POSTGRES_MIGRATOR_PASSWORD:vibewallet_migrator_local_dev}
+  jooq:
+    sql-dialect: POSTGRES
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+    version: openapi_3_1
+  swagger-ui:
+    path: /swagger-ui.html

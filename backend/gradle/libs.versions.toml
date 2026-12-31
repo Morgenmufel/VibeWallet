@@ -17,6 +17,7 @@ springModulithBom = { module = "org.springframework.modulith:spring-modulith-bom
 springBootStarterWebmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 springBootStarterActuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
 springBootStarterValidation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+springBootStarterSecurity = { module = "org.springframework.boot:spring-boot-starter-security" }
 springBootStarterJooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
 springBootStarterFlyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
 springBootStarterTest = { module = "org.springframework.boot:spring-boot-starter-test" }

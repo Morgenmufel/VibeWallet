@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.springBootStarterWebmvc)
     implementation(libs.springBootStarterActuator)
     implementation(libs.springBootStarterValidation)
+    implementation(libs.springBootStarterSecurity)
     implementation(libs.springBootStarterJooq)
     implementation(libs.springBootStarterFlyway)
     implementation(libs.springModulithStarterCore)

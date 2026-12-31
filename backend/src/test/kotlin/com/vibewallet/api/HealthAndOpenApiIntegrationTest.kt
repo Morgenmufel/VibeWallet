@@ -70,6 +70,11 @@ class HealthAndOpenApiIntegrationTest {
         assertThat(spec.get("openapi").asString()).startsWith("3.1")
         assertThat(spec.get("info").get("title").asString()).isEqualTo("VibeWallet Core API")
         assertThat(spec.get("paths").has("/health")).isTrue()
+        assertThat(spec.get("paths").has("/api/v1/sessions")).isTrue()
+        assertThat(spec.get("paths").has("/api/v1/admin/audit-events")).isTrue()
+        val bearerScheme = spec.get("components").get("securitySchemes").get("bearerAuth")
+        assertThat(bearerScheme.get("type").asString()).isEqualTo("http")
+        assertThat(bearerScheme.get("scheme").asString()).isEqualTo("bearer")
     }
 
     companion object {
